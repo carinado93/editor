@@ -124,6 +124,10 @@ export function ReelWish({ id, clip, run }: { id: string; clip: Clip; run: Run }
 export function ReelTimeline({ id, clip, run, busy }: { id: string; clip: Clip; run: Run; busy: boolean }) {
   const segs = clip.segments;
   const [sel, setSel] = useState(0);
+  const [sent, setSent] = useState<Sentence[]>([]);
+  useEffect(() => { loadSentences(id).then(setSent).catch(() => {}); }, [id]);
+  // what is said in a piece (first words), so every block says what it is
+  const said = (a: number, b: number) => sent.filter((x) => x.t < b && x.t + x.dur > a).map((x) => x.text).join(" ");
   const bigTime = useRef(0);
   useEffect(() => {
     const on = (e: Event) => { bigTime.current = Number((e as CustomEvent).detail) || 0; };
@@ -159,35 +163,48 @@ export function ReelTimeline({ id, clip, run, busy }: { id: string; clip: Clip; 
   const cur = segs[k];
   return (
     <div className="reel-tl">
+      <div className="reel-tl-help small">
+        <strong>Your reel, piece by piece</strong> – each block is one piece of your long video, played from left to right.
+        <b> Number</b> = order in the reel, <b>seconds</b> = how long the piece is. Click a block to change it.
+      </div>
       <div className="reel-tl-strip">
         {segs.map(([s, e], j) => (
           <button key={j} className={`reel-tl-block ${j === k ? "on" : ""}`} style={{ flexGrow: Math.max(0.6, e - s) }}
-            onClick={() => setSel(j)} onDoubleClick={() => play([[s, e]])} title={`${formatTime(s)} – ${formatTime(e)}`}>
-            <b>{j + 1}</b><span>{(e - s).toFixed(1)} s</span>
+            onClick={() => setSel(j)} onDoubleClick={() => play([[s, e]])}
+            title={`Piece ${j + 1}: ${(e - s).toFixed(1)} seconds, from ${formatTime(s)} to ${formatTime(e)} in your long video.\n“${said(s, e)}”\nClick = select · double-click = play it`}>
+            <span className="reel-tl-head"><b>{j + 1}</b> · {(e - s).toFixed(1)} s</span>
+            <span className="reel-tl-said">{said(s, e) || "…"}</span>
           </button>
         ))}
       </div>
-      <div className="reel-tl-info small muted">
-        Reel {total.toFixed(1)} s · {segs.length} pieces · piece {k + 1}: {formatTime(cur[0])} – {formatTime(cur[1])} in your video
+      <div className="reel-tl-info small">
+        <span>🎬 Whole reel: <b>{total.toFixed(1)} s</b> ({segs.length} pieces)</span>
+        <span>· Selected: <b>piece {k + 1}</b>, taken from <b>{formatTime(cur[0])} – {formatTime(cur[1])}</b> of your long video</span>
       </div>
       <div className="reel-tl-tools small">
         <button className="btn small-btn" onClick={() => play(segs)}>▶ Play reel in the big video</button>
         <button className="link" onClick={() => play([cur])}>▶ this piece</button>
-        <span className="sep" />
-        <span>Start</span>
-        <button className="link" disabled={busy} onClick={() => edit(([a, b]) => [Math.max(0, a - 5), b])}>−5 s</button>
-        <button className="link" disabled={busy} onClick={() => edit(([a, b]) => [Math.max(0, a - 1), b])}>−1</button>
-        <button className="link" disabled={busy} onClick={() => edit(([a, b]) => [Math.min(b - 0.3, a + 1), b])}>+1</button>
-        <button className="link" disabled={busy} onClick={() => edit(([a, b]) => [Math.min(b - 0.3, a + 5), b])}>+5 s</button>
-        <span>End</span>
-        <button className="link" disabled={busy} onClick={() => edit(([a, b]) => [a, Math.max(a + 0.3, b - 5)])}>−5 s</button>
-        <button className="link" disabled={busy} onClick={() => edit(([a, b]) => [a, Math.max(a + 0.3, b - 1)])}>−1</button>
-        <button className="link" disabled={busy} onClick={() => edit(([a, b]) => [a, b + 1])}>+1</button>
-        <button className="link" disabled={busy} onClick={() => edit(([a, b]) => [a, b + 5])}>+5 s</button>
+      </div>
+      <div className="reel-tl-trim small">
+        <div>
+          <span className="reel-tl-lbl">Start of piece {k + 1}</span>
+          <button className="link" disabled={busy} title="Start 5 s earlier – the piece gets 5 s longer at the front" onClick={() => edit(([a, b]) => [Math.max(0, a - 5), b])}>◀◀ 5 s earlier</button>
+          <button className="link" disabled={busy} title="Start 1 s earlier – 1 s longer" onClick={() => edit(([a, b]) => [Math.max(0, a - 1), b])}>◀ 1 s earlier</button>
+          <button className="link" disabled={busy} title="Start 1 s later – 1 s shorter" onClick={() => edit(([a, b]) => [Math.min(b - 0.3, a + 1), b])}>1 s later ▶</button>
+          <button className="link" disabled={busy} title="Start 5 s later – 5 s shorter" onClick={() => edit(([a, b]) => [Math.min(b - 0.3, a + 5), b])}>5 s later ▶▶</button>
+        </div>
+        <div>
+          <span className="reel-tl-lbl">End of piece {k + 1}</span>
+          <button className="link" disabled={busy} title="End 5 s earlier – the piece gets 5 s shorter at the end" onClick={() => edit(([a, b]) => [a, Math.max(a + 0.3, b - 5)])}>◀◀ 5 s earlier</button>
+          <button className="link" disabled={busy} title="End 1 s earlier – 1 s shorter" onClick={() => edit(([a, b]) => [a, Math.max(a + 0.3, b - 1)])}>◀ 1 s earlier</button>
+          <button className="link" disabled={busy} title="End 1 s later – 1 s longer" onClick={() => edit(([a, b]) => [a, b + 1])}>1 s later ▶</button>
+          <button className="link" disabled={busy} title="End 5 s later – 5 s longer" onClick={() => edit(([a, b]) => [a, b + 5])}>5 s later ▶▶</button>
+        </div>
       </div>
       <div className="reel-tl-tools small">
-        <button className="link" disabled={busy || k === 0} onClick={() => move(-1)}>◀ move</button>
-        <button className="link" disabled={busy || k === segs.length - 1} onClick={() => move(1)}>move ▶</button>
+        <span className="reel-tl-lbl">Piece {k + 1}</span>
+        <button className="link" disabled={busy || k === 0} title="Play this piece earlier in the reel" onClick={() => move(-1)}>◀ move earlier</button>
+        <button className="link" disabled={busy || k === segs.length - 1} title="Play this piece later in the reel" onClick={() => move(1)}>move later ▶</button>
         <button className="link" disabled={busy} onClick={() => split(bigTime.current)} title="pause the big video where you want to cut">✂ split at the big video</button>
         <button className="link" disabled={busy} onClick={() => split()}>✂ split in the middle</button>
         <button className="link" disabled={busy} onClick={() => save([...segs.slice(0, k + 1), [...cur], ...segs.slice(k + 1)], k + 1)}>⧉ duplicate</button>
