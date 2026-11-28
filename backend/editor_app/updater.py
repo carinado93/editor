@@ -57,7 +57,10 @@ def status(force: bool = False) -> dict:
             elif f.returncode != 0:
                 data["reason"] = "No connection to GitHub (internet?)."
             else:
-                r = _git("rev-list", "--count", "HEAD..@{u}")
+                br = _git("rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+                upstream = "origin/main" if br != "main" and _git(
+                    "merge-base", "--is-ancestor", "HEAD", "origin/main").returncode == 0 else "@{u}"
+                r = _git("rev-list", "--count", f"HEAD..{upstream}")
                 behind = int(r.stdout.strip() or 0) if r.returncode == 0 else 0
                 data.update(behind=behind, available=behind > 0, can_update=True)
         except (OSError, subprocess.SubprocessError, ValueError):
@@ -77,6 +80,13 @@ def update_and_restart(busy: bool) -> dict:
     if dirty.stdout.strip():
         # Geänderte Dateien (z. B. aus Versehen bearbeitet) würden das Update blockieren → sichern statt verlieren
         _git("stash", "push", "-m", "vor automatischem Update")
+    # The app always runs on "main": if this copy is still on an old work branch that main already contains,
+    # switch to main first (otherwise "pull" only fetches the old branch and the new version never arrives).
+    br = _git("rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+    if br and br != "main" and _git("merge-base", "--is-ancestor", "HEAD", "origin/main").returncode == 0:
+        sw = _git("checkout", "main")
+        if sw.returncode != 0:
+            _git("checkout", "-B", "main", "--track", "origin/main")
     r = _git("pull", "--ff-only", timeout=120)
     if r.returncode != 0:
         raise UserError("The update could not be downloaded: " + (r.stderr or r.stdout)[-300:])
