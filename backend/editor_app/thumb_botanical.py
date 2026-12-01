@@ -10,6 +10,7 @@ Colour schemes (she can combine or use one colour):
   lilac   lilac highlight, lilac leaves/waves, lilac underline
   yellow  dark green text + yellow highlight, yellow waves/underline, green leaves
   green   green highlight, green leaves/waves, yellow underline
+  pink    pink highlight, pink leaves/waves/underline (her rose look)
 """
 from __future__ import annotations
 
@@ -41,6 +42,9 @@ SCHEMES = {
     "yellow": {"hl": (232, 168, 40), "main": GREEN_TEXT, "under": YELLOW, "doodle": YELLOW, "leaf": LEAF,
                "wave": YELLOW_SOFT, "wave2": (254, 240, 205), "wash": YELLOW_SOFT, "wash2": (254, 240, 205),
                "line": (214, 178, 96)},
+    "pink": {"hl": (222, 112, 124), "main": GREEN_TEXT, "under": (232, 150, 160), "doodle": (222, 112, 124),
+             "leaf": (214, 150, 158), "wave": (246, 205, 210), "wave2": (250, 226, 228), "wash": (246, 205, 210),
+             "wash2": (250, 226, 228), "line": (214, 150, 140)},
     "green": {"hl": (104, 128, 60), "main": GREEN_TEXT, "under": YELLOW, "doodle": YELLOW, "leaf": LEAF,
               "wave": (214, 226, 196), "wave2": YELLOW_SOFT, "wash": (222, 232, 206), "wash2": YELLOW_SOFT,
               "line": (150, 170, 110)},
@@ -172,7 +176,7 @@ def _photo_blend(canvas: Image.Image, photo: Image.Image, face_photo, p: dict):
     img = ph_img.resize((pw, ph), Image.LANCZOS)
     fcx = ((face_photo[0] + face_photo[2]) / 2) if face_photo else 0.5
     fcy = ((face_photo[1] + face_photo[3]) / 2) if face_photo else 0.4
-    x = int(W * 0.72 - fcx * pw + float(p.get("dx", 0)) * W)
+    x = int(W * 0.78 - fcx * pw + float(p.get("dx", 0)) * W)   # face well to the right → more room for the title
     y = int(H * 0.38 - fcy * ph + float(p.get("dy", 0)) * H)
     x = min(max(x, W - pw), vis_left)              # covers vis_left … right edge
     y = min(max(y, H - ph), 0)                     # covers top … bottom

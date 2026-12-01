@@ -13,6 +13,7 @@ const PAIRS: [string, string][] = [
   ["bot:lilac", "🌿 Botanical – lilac"],
   ["bot:yellow", "🌿 Botanical – yellow"],
   ["bot:green", "🌿 Botanical – green"],
+  ["bot:pink", "🌿 Botanical – pink"],
   ["blur:own", "My own photo, blurred"],
   ["colours:lilac+pink", "My colours: lilac + pink"],
   ["colours:pink+yellow", "My colours: pink + yellow"],
