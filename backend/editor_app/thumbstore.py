@@ -249,7 +249,7 @@ def _render(wid: str, v: dict) -> dict:
     if not st.get("cutout"):
         raise UserError("Please choose your photo first.")
     cut = Image.open(d / st["cutout"]).convert("RGBA")
-    bg = Image.open(d / v["bg"]).convert("RGB")
+    bg = Image.open(d / v["bg"]).convert("RGB") if v.get("bg") else Image.new("RGB", (thumbmaker.W, thumbmaker.H))
     spec = _spec(v["spec"])
     if v["spec"].get("blur") and (d / "photo.png").exists():
         spec.own_photo = Image.open(d / "photo.png").convert("RGB")   # the ORIGINAL photo, not the cut-out
@@ -258,7 +258,12 @@ def _render(wid: str, v: dict) -> dict:
         pw_, ph_ = Image.open(d / "photo.png").size
         spec.edges = tuple(e for e, hit in (("left", box[0] <= pw_ * 0.012), ("right", box[2] >= pw_ * 0.988),
                                             ("bottom", box[3] >= ph_ * 0.988)) if hit)
-    res = thumbmaker.compose(bg, cut, st.get("face"), spec)
+    if v["spec"].get("botanical"):
+        from . import thumb_botanical
+        res = thumb_botanical.compose(cut, st.get("face"), spec.title1, spec.title2, v["spec"]["botanical"],
+                                      spec.person, spec.text)
+    else:
+        res = thumbmaker.compose(bg, cut, st.get("face"), spec)
     png = thumbmaker.to_png(res.image)
     name = f"thumb_{v['id']}_{int(time.time())}.png"
     for old in d.glob(f"thumb_{v['id']}_*.png"):
@@ -323,6 +328,21 @@ def generate(wid: str, mode: str, prompts: list[str], titles: list[list[str]], l
         raise UserError("Please write your title first (2 words) – or press “Suggest” and pick one.")
     versions, used_all = [], set()
     looks = [(layout, None)] * 3
+    if mode == "botanical":
+        # Carina's channel look: cream, watercolour leaves, text left, she right – 3 colour schemes
+        schemes = [p[4:] for p in prompts if p.startswith("bot:")][:3] or ["combo", "lilac", "green"]
+        versions = []
+        for k, sch in enumerate(schemes):
+            v = {"id": f"v{k + 1}", "prompt": f"bot:{sch}", "bg": "",
+                 "spec": {"title1": titles[0][0], "title2": titles[0][1] if len(titles[0]) > 1 else "", "layout": "side",
+                          "side": "right", "behind": False, "doodles": False, "doodle_text": "me", "person": {},
+                          "text": {}, "colours": False, "blur": False, "botanical": sch}}
+            versions.append(_render(wid, v))
+        st = load(wid)
+        st["versions"] = versions
+        st["last_mode"] = mode
+        st["fallback_used"] = False
+        return _save(wid, st)
     if mode == "blur":
         # own photo, blurred: 3 looks like her reference thumbnails – she right, centre, left
         looks = {"auto": [("side", "right"), ("top", None), ("side", "left")],
@@ -371,6 +391,11 @@ def new_background(wid: str, vid: str, prompt: str) -> dict:
     for v in st.get("versions", []):
         if v["id"] == vid:
             v["prompt"] = prompt.strip() or v.get("prompt", "")
+            if v["prompt"].startswith("bot:"):
+                v["spec"]["botanical"] = v["prompt"][4:] or "combo"
+                _render(wid, v)
+                return _save(wid, st)
+            v["spec"].pop("botanical", None)
             v["bg"], used = _background(wid, v["prompt"], seed=int(time.time()) % 100000)
             v["spec"]["colours"] = used == "colours"
             v["spec"]["blur"] = used == "blur"

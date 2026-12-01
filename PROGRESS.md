@@ -401,3 +401,16 @@ All drawn from scratch in Carina's colours/fonts – no CapCut assets (templates
 - Effects tab: the add-browser comes first, Claude/styles collapsed; every effect is one compact line
   (thumbnail, time, type, text) – click opens the editor (one at a time). Checked in a real browser (Playwright)
   with a test project: tabs, live stamp over the video, track, compact list, open editor, render tab.
+
+## 1 Dec 2026 – fixes + botanical thumbnail look
+- Effects end exactly where typed: the end field is finished-video time and is now converted with toOrig (before:
+  start + typed length in original time → effects ended early when cuts were inside). New effects too.
+- "N effects / Saved" bar no longer sticky. Preview proxy 720p + better quality (was 540p cq30 → pixelated);
+  live effect previews 720p/25 fps; "preview blurry? make it sharper" rebuilds an old project's preview.
+- Video card + staircase headline: drag editor – drag the video card and every text line anywhere (`card`,
+  `line_xy`, kept on save), video size slider; dragged lines appear quickly instead of one by one.
+- Thumbnail "🌿 My channel look" (`thumb_botanical.py`): cream, watercolour washes + leaves (upper/lower left),
+  waves + thin accent line at the bottom, big uppercase text left (word 1 dark green, word 2 highlighted), yellow
+  brush underline + shine doodle, her cut-out right (no shadow, photo-border edge faded). Colour schemes combo /
+  lilac / yellow / green, chosen per version. Brand colours measured from her example (lilac #BA84B4,
+  yellow #FDCA55, dark green #424A22) – replace with the exact website palette when she sends it.

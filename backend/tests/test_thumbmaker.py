@@ -213,3 +213,24 @@ def test_light_band_around_hair_is_removed_but_face_kept():
     assert a[300, 400 - 120] > 0.9, "the hair itself stays"
     assert a[310, 400] > 0.95, "the face stays"
     assert tc.fringe_pixels(col, a) == 0
+
+
+def test_botanical_channel_look_text_left_person_right(monkeypatch, tmp_path):
+    """1 Dec 2026: cream + watercolour leaves, text on the LEFT, her photo on the RIGHT, colour schemes."""
+    from editor_app import thumb_botanical
+    for sch in ("combo", "lilac", "yellow", "green"):
+        r = thumb_botanical.compose(fake_cutout(), FACE, "Sei", "Cringe", sch)
+        assert r.image.size == (1280, 720)
+        assert all(b[2] <= r.person_box[0] + 40 for b in r.word_boxes), "text stays left of her"
+        assert not r.face_box or not any(_overlap(b, r.face_box) for b in r.word_boxes)
+        bg = np.asarray(r.image).astype(int)[300:320, 20:40].mean(axis=(0, 1))
+        assert bg[0] > 200 and bg[1] > 180, "bright cream background"
+    monkeypatch.setattr(thumbstore, "OWN", tmp_path)
+    wid = thumbstore.new_own()
+    d = thumbstore.wdir(wid)
+    fake_cutout().save(d / "cut.png")
+    st = json.loads((d / "state.json").read_text(encoding="utf-8"))
+    st.update(cutout="cut.png", photo="cut.png", face=FACE)
+    (d / "state.json").write_text(json.dumps(st), encoding="utf-8")
+    out = thumbstore.generate(wid, "botanical", ["bot:combo", "bot:yellow", "bot:green"], [["Sei", "Cringe"]], "auto", False, False)
+    assert [v["spec"]["botanical"] for v in out["versions"]] == ["combo", "yellow", "green"]
