@@ -383,7 +383,7 @@ def _cover_photo(photo: Image.Image, face_photo, p: dict, mask: Image.Image | No
         xx -= pw
         k += 1
         room.paste(flip if k % 2 else empty, (xx, y))
-    room = room.filter(ImageFilter.GaussianBlur(3))       # room only very slightly soft (references: recognisable)
+    room = room.filter(ImageFilter.GaussianBlur(9))       # room softly out of focus, like the reference (plant, window)
     pmask = None
     if m_full is not None:              # her, sharp, on top of the soft room (seam hidden: same photo underneath)
         ma = np.asarray(m_full).astype(np.float32)
@@ -416,18 +416,19 @@ def compose_reference(photo: Image.Image, face_photo, title1: str, title2: str, 
     1 wave with a thin gold line, 2-row title, small doodle, one brush underline."""
     sch = SCHEMES.get(scheme, SCHEMES["combo"])
     bg, fb, pmask = _cover_photo(photo, face_photo, person or {}, mask)
-    # 1:1 with her references: she is natural and solid; the ROOM is high-key cream (one calm surface) – solid cream
-    # behind the title, the room only faintly recognisable on the right (plant, window), never see-through over her
+    # like her reference: on the right her REAL room, bright and airy (window light, plant keeps its green),
+    # softly out of focus; on the left it melts into cream with no visible border; she stays natural and solid
     pm = (np.asarray(pmask).astype(np.float32) / 255)[..., None] if pmask is not None else np.zeros((H, W, 1), np.float32)
     room_only = 1 - pm
     a = np.asarray(bg).astype(np.float32) / 255
     cream = np.array(CREAM, np.float32) / 255
-    lum = (a @ np.array([0.299, 0.587, 0.114], np.float32))[..., None]
-    detail = cream * (0.82 + 0.30 * (lum - lum.mean()))     # room as soft cream shades (keeps shapes, not colours)
-    detail = detail * 0.7 + (1 - (1 - a) * 0.45) * 0.3      # a touch of the real colours (plant stays greenish)
+    bright = 1 - (1 - a) * 0.55                               # high-key room (bright window light)
+    lum = bright.mean(axis=2, keepdims=True)
+    bright = lum + (bright - lum) * 1.35                       # keep colours (green plant) despite the brightening
+    bright = np.clip(bright * 0.92 + cream * 0.08, 0, 1)
     x = np.linspace(0, 1, W, dtype=np.float32)
-    w = (0.55 + 0.45 * np.clip((0.62 - x) / 0.30, 0, 1)).astype(np.float32)[None, :, None]   # left: pure cream
-    room = detail * (1 - w) + cream * w
+    w = (np.clip((0.58 - x) / 0.26, 0, 1) ** 1.3).astype(np.float32)[None, :, None]   # left: cream, smooth blend
+    room = bright * (1 - w) + cream * w
     a = a * pm + room * room_only
     # face softly highlighted (her wish): gentle light around the face
     if fb:
