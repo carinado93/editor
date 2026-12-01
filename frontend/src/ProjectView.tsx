@@ -635,6 +635,9 @@ export function ProjectView({ id }: { id: string }) {
               {transcript.language === "de" ? "German" : transcript.language === "en" ? "English" : transcript.language}
               {" · "}{words.length} words{" · "}{words.filter((w) => w.p < 0.5).length} unsure
               {" · "}speech recognition: {transcript.model} ({transcript.device})
+              {" · "}<button className="link" disabled={fixing} title="Makes the preview video sharper (720p). Takes a few minutes – the finished render is always full quality."
+                onClick={async () => { setFixing(true); try { setProject(await api.rebuildPreview(id)); } catch (e) { setError((e as Error).message); } finally { setFixing(false); } }}>
+                {fixing ? "making a sharper preview …" : "preview blurry? make it sharper"}</button>
             </p>
           )}
 

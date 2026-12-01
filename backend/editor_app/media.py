@@ -202,7 +202,7 @@ SDR_TAGS = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "
 
 
 def make_proxy(src: Path, dst: Path, info: dict, progress: Progress | None = None, safe: bool = False) -> None:
-    """Kleines Vorschau-Video (540p, H.264) zum flüssigen Abspielen im Browser.
+    """Vorschau-Video (720p, H.264) zum flüssigen Abspielen im Browser.
 
     Ein Schlüsselbild pro Sekunde, damit Springen im Player sofort geht.
     """
@@ -218,7 +218,11 @@ def make_proxy(src: Path, dst: Path, info: dict, progress: Progress | None = Non
     args = [*hw, "-i", str(src), "-map", f"0:{info['video_index']}"]
     if info["has_audio"]:
         args += ["-map", f"0:{info['audio_index']}"]
-    enc = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "26", "-profile:v", "high"] if safe else h264_encoder()
+    enc = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-profile:v", "high"] if safe else h264_encoder()
+    if enc[1] == "h264_nvenc":
+        enc = ["-c:v", "h264_nvenc", "-preset", "p4", "-cq", "23"]   # sharper preview (was cq 30)
+    elif not safe:
+        enc = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "22"]
     args += ["-vf", f"{sdr_filter(info)}{scale},fps={fps:g},format=yuv420p", *enc, *SDR_TAGS, "-g", str(round(fps)),
              "-fps_mode", "cfr",
              "-c:a", "aac", "-b:a", "96k", "-ac", "2", "-movflags", "+faststart", "-map_metadata", "-1",

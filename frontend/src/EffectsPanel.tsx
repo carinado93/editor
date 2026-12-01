@@ -583,7 +583,8 @@ export function EffectsEditor({ items: source, allowedInit, time, outTime, toSrc
     setDirty(true);
     setItems([...items, {
       id: `fx-${Date.now()}`, kind: "fx", type: addType_, place: t?.places[0] ?? "scene", on: true,
-      title, text: title || addType_, items: isList ? lines : [], item_t: [], start, end: start + dur,
+      title, text: title || addType_, items: isList ? lines : [], item_t: [], start,
+      end: Math.round(toOrig(keep, toCut(keep, start) + dur) * 100) / 100,
       bg_t: null, pose_t: [], mode: "vanish" as const,
     }].sort((a, b) => a.start - b.start));
     setAddText("");
@@ -814,13 +815,15 @@ export function EffectsEditor({ items: source, allowedInit, time, outTime, toSrc
                     ))}
                   </select>
                 )}
-                <TimeRange start={toCut(keep, o.start)} end={toCut(keep, o.start) + (o.end - o.start)} now={toCut(keep, time)}
+                <TimeRange start={toCut(keep, o.start)} end={toCut(keep, o.end)} now={toCut(keep, time)}
                   onSeek={() => onSeek(o.start)}
                   onChange={(st, en) => {
                     // eingegeben wird in der Zeit des geschnittenen Videos, gespeichert in Original-Zeit
                     const so = Math.round(toOrig(keep, st) * 100) / 100;
                     const d = so - o.start;  // Listenpunkte wandern mit
-                    upd(i, { start: so, end: Math.round((so + (en - st)) * 100) / 100,
+                    // end too in finished-video time → original time (cut pauses inside the effect count, so it really
+                    // lasts until the end you typed – before, it ended too early when there were cuts in between)
+                    upd(i, { start: so, end: Math.round(toOrig(keep, Math.max(en, st + 0.3)) * 100) / 100,
                              item_t: (o.item_t ?? []).map((x) => Math.round((x + d) * 10) / 10) });
                   }} />
                 {inCutPart(keep, o.start) && <span className="small error-text">starts in a cut part – shown at the next kept spot</span>}

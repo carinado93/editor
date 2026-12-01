@@ -636,7 +636,7 @@ def effect_live(pid: str, fid: str, v: str = ""):
     if not item or item.get("kind") != "fx" or item.get("type") not in fx.TYPES:
         raise HTTPException(404)
     keep = [tuple(x) for x in view["evaluation"]["keep"]]
-    key = hashlib.sha1(json.dumps([item, keep], sort_keys=True, default=str).encode()).hexdigest()[:16]
+    key = hashlib.sha1(json.dumps([item, keep, "720p25"], sort_keys=True, default=str).encode()).hexdigest()[:16]
     cache = projects.path(pid, "cache") / "fxlive"
     cache.mkdir(parents=True, exist_ok=True)
     out = cache / f"{fid}_{key}.mp4"
@@ -647,9 +647,9 @@ def effect_live(pid: str, fid: str, v: str = ""):
     p = projects.load(pid)
     info = p.get("info") or {}
     sw, sh = info.get("width", 1920), info.get("height", 1080)
-    scale = 540 / min(sw, sh)
+    scale = min(1.0, 720 / min(sw, sh))   # live preview: 720p, 25 fps, good quality (it is cached)
     w, h = int(sw * scale) // 2 * 2, int(sh * scale) // 2 * 2
-    fps = 15
+    fps = 25
     o0, o1, pieces = _out_window(keep, float(item["start"]), float(item["end"]))
     d = max(0.5, min(60.0, o1 - o0))
     proxy = projects.path(pid, "vorschau.mp4")
@@ -682,7 +682,7 @@ def effect_live(pid: str, fid: str, v: str = ""):
         ctx.stills = fxrender.load_stills(item, proxy, w, h, seg)
         enc = subprocess.Popen([media.ffmpeg(), "-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo",
                                 "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-r", str(fps), "-i", "-", "-c:v", "libx264",
-                                "-preset", "ultrafast", "-crf", "26", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+                                "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
                                 str(tmp)], stdin=subprocess.PIPE, creationflags=media._NO_WINDOW)
         mask = None
         for k in range(max(1, int(d * fps))):

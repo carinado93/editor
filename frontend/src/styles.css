@@ -1883,7 +1883,7 @@ textarea.fx-title { resize: vertical; font: inherit; line-height: 1.35; padding:
 .fx-add-row .fx-add-text { min-height: 40px; }
 .fx-tool > .btn { align-self: flex-start; }
 .fx-palette-box summary { cursor: pointer; color: var(--lila, #6444a5); }
-.fx-save-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 16px 0 8px; position: sticky; top: 56px; z-index: 5; background: var(--card, #fffdf9); padding: 8px 0; }
+.fx-save-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 16px 0 8px; position: static; z-index: 5; background: var(--card, #fffdf9); padding: 8px 0; }
 @media (max-width: 760px) { .fx-add-row { grid-template-columns: 1fr; } }
 
 /* Schritt-Leiste oben im Projekt */
