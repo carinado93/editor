@@ -332,8 +332,8 @@ def _sprig(layer, base, tip, n, leaf_len, colour, seed, outline=False):
         if outline:
             d.line(tp + [tp[0]], fill=colour + (230,), width=int(2.2 * S))
         else:
-            d.polygon(tp, fill=colour + (rnd.randint(150, 190),))
-            d.polygon(tp[: len(tp) // 2], fill=tuple(min(255, v + 18) for v in colour) + (70,))
+            d.polygon(tp, fill=colour + (rnd.randint(225, 245),))                       # painted, opaque
+            d.polygon(tp[: len(tp) // 2], fill=tuple(min(255, v + 28) for v in colour) + (150,))   # lighter half
         d.line(((cx * S, cy * S), ((cx + ln * 0.9 * ca) * S, (cy + ln * 0.9 * sa) * S)), fill=dark + (170,),
                width=int(1.4 * S))
     ang_stem = math.atan2(y1 - y0, x1 - x0)
@@ -383,7 +383,7 @@ def _cover_photo(photo: Image.Image, face_photo, p: dict, mask: Image.Image | No
         xx -= pw
         k += 1
         room.paste(flip if k % 2 else empty, (xx, y))
-    room = room.filter(ImageFilter.GaussianBlur(14))      # soft-focus room (like the references)
+    room = room.filter(ImageFilter.GaussianBlur(3))       # room only very slightly soft (references: recognisable)
     pmask = None
     if m_full is not None:              # her, sharp, on top of the soft room (seam hidden: same photo underneath)
         soft = m_full.filter(ImageFilter.GaussianBlur(2))
@@ -410,30 +410,35 @@ def compose_reference(photo: Image.Image, face_photo, title1: str, title2: str, 
     1 wave with a thin gold line, 2-row title, small doodle, one brush underline."""
     sch = SCHEMES.get(scheme, SCHEMES["combo"])
     bg, fb, pmask = _cover_photo(photo, face_photo, person or {}, mask)
-    # she is never see-through: veil, tint and the airy lift only touch the room, not her
+    # 1:1 with her references: she is natural and solid; the ROOM is high-key cream (one calm surface) – solid cream
+    # behind the title, the room only faintly recognisable on the right (plant, window), never see-through over her
     pm = (np.asarray(pmask).astype(np.float32) / 255)[..., None] if pmask is not None else np.zeros((H, W, 1), np.float32)
     room_only = 1 - pm
     a = np.asarray(bg).astype(np.float32) / 255
-    lifted = 1 - (1 - a) * 0.88                              # airy room
-    lifted = lifted * 0.94 + np.array(CREAM, np.float32) / 255 * 0.06
-    a = a * pm + lifted * room_only
-    # face softly highlighted: gentle light around the face
+    cream = np.array(CREAM, np.float32) / 255
+    lum = (a @ np.array([0.299, 0.587, 0.114], np.float32))[..., None]
+    detail = cream * (0.82 + 0.30 * (lum - lum.mean()))     # room as soft cream shades (keeps shapes, not colours)
+    detail = detail * 0.7 + (1 - (1 - a) * 0.45) * 0.3      # a touch of the real colours (plant stays greenish)
+    x = np.linspace(0, 1, W, dtype=np.float32)
+    w = (0.55 + 0.45 * np.clip((0.62 - x) / 0.30, 0, 1)).astype(np.float32)[None, :, None]   # left: pure cream
+    room = detail * (1 - w) + cream * w
+    a = a * pm + room * room_only
+    # face softly highlighted (her wish): gentle light around the face
     if fb:
         cx, cy = (fb[0] + fb[2]) / 2, (fb[1] + fb[3]) / 2
         r = (fb[3] - fb[1]) * 1.25
         yy, xx = np.ogrid[:H, :W]
         g = np.clip(1 - np.sqrt(((xx - cx) / (r * 1.1)) ** 2 + ((yy - cy) / r) ** 2), 0, 1) ** 1.5
-        a = a + (1 - a) * g[..., None] * 0.16
-    # cream fade behind the text (left), the room still faintly visible
-    x = np.linspace(0, 1, W, dtype=np.float32)
-    fade = (np.clip((0.62 - x) / 0.62, 0, 1) ** 1.2 * 0.66).astype(np.float32)   # smooth light veil, room shows everywhere
-    fmap = fade[None, :, None] * room_only                  # the veil goes behind her, never over her
-    a = a * (1 - fmap) + (np.array(CREAM, np.float32) / 255) * fmap
+        a = a + (1 - a) * g[..., None] * 0.12
     canvas = Image.fromarray((np.clip(a, 0, 1) * 255).astype(np.uint8)).convert("RGBA")
     # one watercolour patch top-left (+ a yellow wash on the left edge in the combo look)
-    canvas.alpha_composite(_wash((W, H), sch["wash"], [(150, 20, 200), (40, 110, 150)], 7))
+    patch = _wash((W, H), sch["wash"], [(150, 10, 210), (40, 100, 160)], 7)
+    canvas.alpha_composite(patch)
+    canvas.alpha_composite(patch)          # twice: a solid watercolour patch like in the references
     if scheme == "combo":
-        canvas.alpha_composite(_wash((W, H), YELLOW_SOFT, [(-20, 250, 110)], 9))
+        yw = _wash((W, H), YELLOW_SOFT, [(-20, 270, 120)], 9)
+        canvas.alpha_composite(yw)
+        canvas.alpha_composite(yw)
     # two sprigs: top-left and bottom-left
     outline = scheme == "pink"
     _sprig(canvas, (-10, 150), (290, 30), 6, 86, sch["leaf"], 11, outline)
@@ -447,10 +452,10 @@ def compose_reference(photo: Image.Image, face_photo, title1: str, title2: str, 
     e1, e2 = W * 0.70, W * 0.64
     band = [(x_ * S, ((H - 118 + 40 * math.sin(x_ / 300 + 0.4)) * (1 - taper(x_, e1)) + (H + 4) * taper(x_, e1)) * S)
             for x_ in range(0, int(e1) + 1, 8)]
-    bd.polygon(band + [(e1 * S, H * S), (0, H * S)], fill=sch["wave2"] + (200,))
+    bd.polygon(band + [(e1 * S, H * S), (0, H * S)], fill=sch["wave2"] + (255,))
     wave = [(x_ * S, ((H - 82 + 34 * math.sin(x_ / 260 + 1.0)) * (1 - taper(x_, e2)) + (H + 4) * taper(x_, e2)) * S)
             for x_ in range(0, int(e2) + 1, 8)]
-    bd.polygon(wave + [(e2 * S, H * S), (0, H * S)], fill=sch["wave"] + (245,))
+    bd.polygon(wave + [(e2 * S, H * S), (0, H * S)], fill=sch["wave"] + (255,))
     line = [((1 - t) ** 2 * 120 + 2 * (1 - t) * t * 520 + t * t * 900,
              (1 - t) ** 2 * (H - 60) + 2 * (1 - t) * t * (H - 140) + t * t * (H + 10)) for t in (i / 60 for i in range(61))]
     bd.line([(x_ * S, y_ * S) for x_, y_ in line], fill=sch["line"] + (230,), width=int(2.2 * S), joint="curve")
