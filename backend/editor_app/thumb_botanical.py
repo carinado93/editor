@@ -42,7 +42,7 @@ SCHEMES = {
     "yellow": {"hl": (232, 168, 40), "main": GREEN_TEXT, "under": YELLOW, "doodle": YELLOW, "leaf": LEAF,
                "wave": YELLOW_SOFT, "wave2": (254, 240, 205), "wash": YELLOW_SOFT, "wash2": (254, 240, 205),
                "line": (214, 178, 96)},
-    "pink": {"hl": (222, 112, 124), "main": GREEN_TEXT, "under": (232, 150, 160), "doodle": (222, 112, 124),
+    "pink": {"hl": (214, 104, 112), "main": BROWN_TEXT, "under": (226, 130, 138), "doodle": BROWN_TEXT,
              "leaf": (214, 150, 158), "wave": (246, 205, 210), "wave2": (250, 226, 228), "wash": (246, 205, 210),
              "wash2": (250, 226, 228), "line": (214, 150, 140)},
     "green": {"hl": (104, 128, 60), "main": GREEN_TEXT, "under": YELLOW, "doodle": YELLOW, "leaf": LEAF,
@@ -303,3 +303,137 @@ def _title_and_finish(canvas, sch, title1, title2, text, x, y, pw, ph, pbox, fb)
             warnings.append(f"“{t}” is too small on a phone (360 px preview) – use fewer words.")
             break
     return tm.Result(canvas.convert("RGB"), "botanical", fb, boxes, [1.0] * len(boxes), warnings, pbox)
+
+
+# ------------------------------------------------------------------ v3: exactly like her two references
+def _sprig(layer, base, tip, n, leaf_len, colour, seed, outline=False):
+    """One sprig: thin curved stem from base to tip, n long pointed leaves alternating left/right + one at the tip
+    (watercolour fill with a darker centre vein; outline=True draws line-art leaves like her pink version)."""
+    rnd = random.Random(seed)
+    S = 3
+    big = Image.new("RGBA", (W * S, H * S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(big)
+    (x0, y0), (x1, y1) = base, tip
+    mx, my = (x0 + x1) / 2 + (y1 - y0) * 0.12, (y0 + y1) / 2 - (x1 - x0) * 0.12
+    pts = [((1 - t) ** 2 * x0 + 2 * (1 - t) * t * mx + t * t * x1, (1 - t) ** 2 * y0 + 2 * (1 - t) * t * my + t * t * y1)
+           for t in (i / 40 for i in range(41))]
+    dark = tuple(int(v * 0.72) for v in colour)
+    d.line([(x * S, y * S) for x, y in pts], fill=dark + (210,), width=int(2.6 * S), joint="curve")
+
+    def leaf(cx, cy, ang, ln):
+        wd = ln * 0.30
+        poly = []
+        for i in range(25):            # pointed both ends (vesica)
+            t = i / 24
+            poly.append((t * ln, math.sin(t * math.pi) * wd / 2))
+        poly += [(x, -y) for x, y in reversed(poly)]
+        ca, sa = math.cos(ang), math.sin(ang)
+        tp = [((cx + x * ca - y * sa) * S, (cy + x * sa + y * ca) * S) for x, y in poly]
+        if outline:
+            d.line(tp + [tp[0]], fill=colour + (230,), width=int(2.2 * S))
+        else:
+            d.polygon(tp, fill=colour + (rnd.randint(150, 190),))
+            d.polygon(tp[: len(tp) // 2], fill=tuple(min(255, v + 18) for v in colour) + (70,))
+        d.line(((cx * S, cy * S), ((cx + ln * 0.9 * ca) * S, (cy + ln * 0.9 * sa) * S)), fill=dark + (170,),
+               width=int(1.4 * S))
+    ang_stem = math.atan2(y1 - y0, x1 - x0)
+    for k in range(n):
+        t = 0.18 + 0.78 * k / max(1, n - 1)
+        i = int(t * 40)
+        bx, by = pts[i]
+        side = -1 if k % 2 == 0 else 1
+        leaf(bx, by, ang_stem + side * (0.75 + rnd.uniform(-0.1, 0.1)), leaf_len * (1.05 - 0.25 * t))
+    leaf(x1, y1, ang_stem + rnd.uniform(-0.1, 0.1), leaf_len * 0.85)
+    layer.alpha_composite(big.resize((W, H), Image.LANCZOS).filter(ImageFilter.GaussianBlur(0.4)))
+
+
+def _cover_photo(photo: Image.Image, face_photo, p: dict):
+    """Her photo over the WHOLE thumbnail, face at about 73 % / 38 %. If the photo is not wide enough to put her
+    face on the right, the room is continued to the left with a soft, mirrored and blurred copy of the photo's
+    own left edge (it sits under the cream fade, so it only reads as 'more room')."""
+    img = photo.convert("RGB")
+    s = (H / img.height) * float(p.get("s", 1))
+    if face_photo:
+        fh = max(1e-3, face_photo[3] - face_photo[1]) * img.height
+        s = max(s, min(H * 0.30 / fh, s * 1.6))
+    s = max(s, W * 0.5 / img.width)
+    pw, ph = int(img.width * s), int(img.height * s)
+    img = img.resize((pw, ph), Image.LANCZOS)
+    fcx = ((face_photo[0] + face_photo[2]) / 2) if face_photo else 0.5
+    fcy = ((face_photo[1] + face_photo[3]) / 2) if face_photo else 0.4
+    x = int(W * 0.73 - fcx * pw + float(p.get("dx", 0)) * W)
+    y = int(H * 0.38 - fcy * ph + float(p.get("dy", 0)) * H)
+    x = max(W - pw, min(x, W))          # right edge always covered
+    y = min(0, max(H - ph, y))
+    canvas = Image.new("RGB", (W, H), CREAM)
+    if x > 0:                           # continue the room to the left: the wall colour of the photo's left edge
+        edge = np.asarray(img.crop((0, 0, max(4, pw // 12), ph))).astype(np.float32).mean(axis=1)   # per row
+        edge = np.asarray(Image.fromarray(edge[:, None, :].astype(np.uint8)).resize((1, ph // 8 + 1))
+                          .filter(ImageFilter.GaussianBlur(6)).resize((1, ph), Image.BILINEAR))[:, 0, :]
+        ext = np.repeat(edge[:, None, :], x + 2, axis=1).astype(np.uint8)
+        canvas.paste(Image.fromarray(ext), (0, y))
+    if x > 0:   # feather the photo's left edge into the continued room (no visible seam)
+        feather = min(260, pw // 2)
+        m = np.ones((ph, pw), np.float32)
+        m[:, :feather] = np.linspace(0, 1, feather)[None, :] ** 1.2
+        canvas.paste(img, (x, y), Image.fromarray((m * 255).astype(np.uint8)))
+    else:
+        canvas.paste(img, (x, y))
+    fb = None
+    if face_photo:
+        fb = (int(x + face_photo[0] * pw), int(y + face_photo[1] * ph), int(x + face_photo[2] * pw),
+              int(y + face_photo[3] * ph))
+    return canvas, fb
+
+
+def compose_reference(photo: Image.Image, face_photo, title1: str, title2: str, scheme: str = "combo",
+                      person: dict | None = None, text: dict | None = None) -> tm.Result:
+    """The look of her two reference thumbnails ("SEI CRINGE" lilac/yellow and pink): whole background = her photo,
+    bright and airy, cream fade behind the text on the left, her face softly lit, 1 watercolour patch, 2 sprigs,
+    1 wave with a thin gold line, 2-row title, small doodle, one brush underline."""
+    sch = SCHEMES.get(scheme, SCHEMES["combo"])
+    bg, fb = _cover_photo(photo, face_photo, person or {})
+    # bright, airy, warm (like the references) – a light lift, not a retouch
+    a = np.asarray(bg).astype(np.float32) / 255
+    a = 1 - (1 - a) * 0.88                                   # lift shadows/mids a little (airy, still crisp)
+    a = a * 0.94 + np.array(CREAM, np.float32) / 255 * 0.06  # warm cream tint in the room
+    # face softly highlighted: gentle light around the face
+    if fb:
+        cx, cy = (fb[0] + fb[2]) / 2, (fb[1] + fb[3]) / 2
+        r = (fb[3] - fb[1]) * 1.25
+        yy, xx = np.ogrid[:H, :W]
+        g = np.clip(1 - np.sqrt(((xx - cx) / (r * 1.1)) ** 2 + ((yy - cy) / r) ** 2), 0, 1) ** 1.5
+        a = a + (1 - a) * g[..., None] * 0.16
+    # cream fade behind the text (left), the room still faintly visible
+    x = np.linspace(0, 1, W, dtype=np.float32)
+    fade = np.clip((0.56 - x) / 0.26, 0, 1) ** 0.9 * 0.95
+    a = a * (1 - fade[None, :, None]) + (np.array(CREAM, np.float32) / 255) * fade[None, :, None]
+    canvas = Image.fromarray((np.clip(a, 0, 1) * 255).astype(np.uint8)).convert("RGBA")
+    # one watercolour patch top-left (+ a yellow wash on the left edge in the combo look)
+    canvas.alpha_composite(_wash((W, H), sch["wash"], [(150, 20, 200), (40, 110, 150)], 7))
+    if scheme == "combo":
+        canvas.alpha_composite(_wash((W, H), YELLOW_SOFT, [(-20, 250, 110)], 9))
+    # two sprigs: top-left and bottom-left
+    outline = scheme == "pink"
+    _sprig(canvas, (-10, 150), (290, 30), 6, 86, sch["leaf"], 11, outline)
+    _sprig(canvas, (190, 735), (20, 440), 6, 84, sch["leaf"], 12, outline)
+    # bottom: one wave from the left + a lighter band + thin gold line arching to the bottom right
+    S = 2
+    big = Image.new("RGBA", (W * S, H * S), (0, 0, 0, 0))
+    bd = ImageDraw.Draw(big)
+    def taper(x_, end):   # 0 → 1 over the last third: the shape runs smoothly into the bottom edge
+        return min(1.0, max(0.0, (x_ - end * 0.62) / (end * 0.38))) ** 1.6
+    e1, e2 = W * 0.70, W * 0.64
+    band = [(x_ * S, ((H - 118 + 40 * math.sin(x_ / 300 + 0.4)) * (1 - taper(x_, e1)) + (H + 4) * taper(x_, e1)) * S)
+            for x_ in range(0, int(e1) + 1, 8)]
+    bd.polygon(band + [(e1 * S, H * S), (0, H * S)], fill=sch["wave2"] + (200,))
+    wave = [(x_ * S, ((H - 82 + 34 * math.sin(x_ / 260 + 1.0)) * (1 - taper(x_, e2)) + (H + 4) * taper(x_, e2)) * S)
+            for x_ in range(0, int(e2) + 1, 8)]
+    bd.polygon(wave + [(e2 * S, H * S), (0, H * S)], fill=sch["wave"] + (245,))
+    line = [((1 - t) ** 2 * 120 + 2 * (1 - t) * t * 520 + t * t * 900,
+             (1 - t) ** 2 * (H - 60) + 2 * (1 - t) * t * (H - 140) + t * t * (H + 10)) for t in (i / 60 for i in range(61))]
+    bd.line([(x_ * S, y_ * S) for x_, y_ in line], fill=sch["line"] + (230,), width=int(2.2 * S), joint="curve")
+    canvas.alpha_composite(big.resize((W, H), Image.LANCZOS))
+    tx_right = (fb[0] - int((fb[2] - fb[0]) * 0.75)) if fb else int(W * 0.58)
+    tx_right = max(int(W * 0.40), min(int(W * 0.60), tx_right))
+    return _title_and_finish(canvas, sch, title1, title2, text, tx_right, 0, W - tx_right, H, (tx_right, 0, W, H), fb)

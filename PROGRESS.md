@@ -419,3 +419,8 @@ All drawn from scratch in Carina's colours/fonts – no CapCut assets (templates
   so there are no cut-out edges at all. Rows coloured like the example: word 1 olive green, first rows of word 2
   dark brown, last row highlighted (lilac/yellow/green by scheme); long rows split into one word per row when
   that makes the text bigger. Falls back to the cut-out when no original photo is stored.
+- Botanical look v3 – exactly like her two references ("SEI CRINGE" lilac and pink): `compose_reference` – her photo
+  covers the WHOLE thumbnail (room continued to the left in its own wall colour when the photo is too narrow),
+  slightly lifted/airy, face softly lit (her explicit wish), cream fade behind the text; only 1 watercolour patch,
+  2 sprigs with long leaves (line-art leaves in pink), 1 wave + lighter band running smoothly into the bottom edge,
+  thin gold arc; pink scheme added (brown main word + brown doodle, coral-pink highlight).

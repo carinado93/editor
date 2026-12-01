@@ -261,8 +261,12 @@ def _render(wid: str, v: dict) -> dict:
     if v["spec"].get("botanical"):
         from . import thumb_botanical
         photo = Image.open(d / "photo.png").convert("RGB") if (d / "photo.png").exists() and st.get("photo_face") else None
-        res = thumb_botanical.compose(cut, st.get("face"), spec.title1, spec.title2, v["spec"]["botanical"],
-                                      spec.person, spec.text, photo=photo, photo_face=st.get("photo_face"))
+        if photo is not None:
+            res = thumb_botanical.compose_reference(photo, st.get("photo_face"), spec.title1, spec.title2,
+                                                    v["spec"]["botanical"], spec.person, spec.text)
+        else:
+            res = thumb_botanical.compose(cut, st.get("face"), spec.title1, spec.title2, v["spec"]["botanical"],
+                                          spec.person, spec.text)
     else:
         res = thumbmaker.compose(bg, cut, st.get("face"), spec)
     png = thumbmaker.to_png(res.image)
