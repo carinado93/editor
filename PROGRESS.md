@@ -424,3 +424,7 @@ All drawn from scratch in Carina's colours/fonts – no CapCut assets (templates
   slightly lifted/airy, face softly lit (her explicit wish), cream fade behind the text; only 1 watercolour patch,
   2 sprigs with long leaves (line-art leaves in pink), 1 wave + lighter band running smoothly into the bottom edge,
   thin gold arc; pink scheme added (brown main word + brown doodle, coral-pink highlight).
+- Botanical v4 ("background still cut in half"): the photo now fills the whole frame – the room behind her is
+  filled in where she stands (inpaint with a generous margin), softly out of focus, and continued to the left with
+  mirrored copies; she stays sharp on top via the cut-out mask (same photo underneath → no visible edges). Only a
+  light, smooth cream veil (max 66 % at the far left) behind the text, so the room shows everywhere.

@@ -347,52 +347,65 @@ def _sprig(layer, base, tip, n, leaf_len, colour, seed, outline=False):
     layer.alpha_composite(big.resize((W, H), Image.LANCZOS).filter(ImageFilter.GaussianBlur(0.4)))
 
 
-def _cover_photo(photo: Image.Image, face_photo, p: dict):
-    """Her photo over the WHOLE thumbnail, face at about 73 % / 38 %. If the photo is not wide enough to put her
-    face on the right, the room is continued to the left with a soft, mirrored and blurred copy of the photo's
-    own left edge (it sits under the cream fade, so it only reads as 'more room')."""
+def _cover_photo(photo: Image.Image, face_photo, p: dict, mask: Image.Image | None = None):
+    """Her photo over the WHOLE thumbnail, face at about 73 % / 38 %.
+    The room behind her is softly out of focus (like her references); where the photo is not wide enough, the room
+    continues with a mirrored copy of the photo – blurred, so it simply reads as more room. She herself (cut-out
+    mask) stays sharp on top, so the whole frame is one photo – no cream half, no hard edges."""
     img = photo.convert("RGB")
     s = (H / img.height) * float(p.get("s", 1))
     if face_photo:
         fh = max(1e-3, face_photo[3] - face_photo[1]) * img.height
         s = max(s, min(H * 0.30 / fh, s * 1.6))
-    s = max(s, W * 0.5 / img.width)
     pw, ph = int(img.width * s), int(img.height * s)
-    img = img.resize((pw, ph), Image.LANCZOS)
+    big = img.resize((pw, ph), Image.LANCZOS)
     fcx = ((face_photo[0] + face_photo[2]) / 2) if face_photo else 0.5
     fcy = ((face_photo[1] + face_photo[3]) / 2) if face_photo else 0.4
     x = int(W * 0.73 - fcx * pw + float(p.get("dx", 0)) * W)
     y = int(H * 0.38 - fcy * ph + float(p.get("dy", 0)) * H)
     x = max(W - pw, min(x, W))          # right edge always covered
     y = min(0, max(H - ph, y))
-    canvas = Image.new("RGB", (W, H), CREAM)
-    if x > 0:                           # continue the room to the left: the wall colour of the photo's left edge
-        edge = np.asarray(img.crop((0, 0, max(4, pw // 12), ph))).astype(np.float32).mean(axis=1)   # per row
-        edge = np.asarray(Image.fromarray(edge[:, None, :].astype(np.uint8)).resize((1, ph // 8 + 1))
-                          .filter(ImageFilter.GaussianBlur(6)).resize((1, ph), Image.BILINEAR))[:, 0, :]
-        ext = np.repeat(edge[:, None, :], x + 2, axis=1).astype(np.uint8)
-        canvas.paste(Image.fromarray(ext), (0, y))
-    if x > 0:   # feather the photo's left edge into the continued room (no visible seam)
+    room = Image.new("RGB", (W, H))
+    m_full = mask.convert("L").resize((pw, ph), Image.LANCZOS) if mask is not None else None
+    empty = big
+    if m_full is not None:              # the room without her (filled in), so the mirrored copies show no ghost
+        import cv2
+        sc = 480 / max(pw, ph)
+        small = np.asarray(big.resize((max(1, int(pw * sc)), max(1, int(ph * sc))), Image.BILINEAR))
+        mm = (np.asarray(m_full.resize((small.shape[1], small.shape[0]), Image.BILINEAR)) > 40).astype(np.uint8) * 255
+        mm = cv2.dilate(mm, np.ones((41, 41), np.uint8))      # generous: no colour of her (red shirt) leaks into the room
+        filled = cv2.inpaint(small, mm, 25, cv2.INPAINT_TELEA)
+        empty = Image.fromarray(filled).filter(ImageFilter.GaussianBlur(6)).resize((pw, ph), Image.BILINEAR)
+    flip = empty.transpose(Image.FLIP_LEFT_RIGHT)
+    xx, k = x, 0
+    room.paste(empty, (x, y))
+    while xx > 0:                       # mirrored copies continue the room to the left
+        xx -= pw
+        k += 1
+        room.paste(flip if k % 2 else empty, (xx, y))
+    room = room.filter(ImageFilter.GaussianBlur(14))      # soft-focus room (like the references)
+    if m_full is not None:              # her, sharp, on top of the soft room (seam hidden: same photo underneath)
+        room.paste(big, (x, y), m_full.filter(ImageFilter.GaussianBlur(2)))
+    else:                               # no mask: the sharp photo fades into the soft room on its left side
         feather = min(260, pw // 2)
-        m = np.ones((ph, pw), np.float32)
-        m[:, :feather] = np.linspace(0, 1, feather)[None, :] ** 1.2
-        canvas.paste(img, (x, y), Image.fromarray((m * 255).astype(np.uint8)))
-    else:
-        canvas.paste(img, (x, y))
+        fm = np.ones((ph, pw), np.float32)
+        fm[:, :feather] = np.linspace(0, 1, feather)[None, :] ** 1.2
+        room.paste(big, (x, y), Image.fromarray((fm * 255).astype(np.uint8)))
     fb = None
     if face_photo:
         fb = (int(x + face_photo[0] * pw), int(y + face_photo[1] * ph), int(x + face_photo[2] * pw),
               int(y + face_photo[3] * ph))
-    return canvas, fb
+    return room, fb
 
 
 def compose_reference(photo: Image.Image, face_photo, title1: str, title2: str, scheme: str = "combo",
-                      person: dict | None = None, text: dict | None = None) -> tm.Result:
+                      person: dict | None = None, text: dict | None = None,
+                      mask: Image.Image | None = None) -> tm.Result:
     """The look of her two reference thumbnails ("SEI CRINGE" lilac/yellow and pink): whole background = her photo,
     bright and airy, cream fade behind the text on the left, her face softly lit, 1 watercolour patch, 2 sprigs,
     1 wave with a thin gold line, 2-row title, small doodle, one brush underline."""
     sch = SCHEMES.get(scheme, SCHEMES["combo"])
-    bg, fb = _cover_photo(photo, face_photo, person or {})
+    bg, fb = _cover_photo(photo, face_photo, person or {}, mask)
     # bright, airy, warm (like the references) – a light lift, not a retouch
     a = np.asarray(bg).astype(np.float32) / 255
     a = 1 - (1 - a) * 0.88                                   # lift shadows/mids a little (airy, still crisp)
@@ -406,7 +419,7 @@ def compose_reference(photo: Image.Image, face_photo, title1: str, title2: str, 
         a = a + (1 - a) * g[..., None] * 0.16
     # cream fade behind the text (left), the room still faintly visible
     x = np.linspace(0, 1, W, dtype=np.float32)
-    fade = np.clip((0.56 - x) / 0.26, 0, 1) ** 0.9 * 0.95
+    fade = (np.clip((0.62 - x) / 0.62, 0, 1) ** 1.2 * 0.66).astype(np.float32)   # smooth light veil, room shows everywhere
     a = a * (1 - fade[None, :, None]) + (np.array(CREAM, np.float32) / 255) * fade[None, :, None]
     canvas = Image.fromarray((np.clip(a, 0, 1) * 255).astype(np.uint8)).convert("RGBA")
     # one watercolour patch top-left (+ a yellow wash on the left edge in the combo look)
