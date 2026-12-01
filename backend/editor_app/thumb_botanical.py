@@ -27,7 +27,8 @@ LILAC = (186, 132, 180)          # measured from her example thumbnail
 LILAC_SOFT = (231, 196, 224)
 YELLOW = (253, 202, 85)
 YELLOW_SOFT = (253, 232, 170)
-GREEN_TEXT = (66, 74, 34)        # dark olive for the main words
+GREEN_TEXT = (84, 104, 44)       # olive green for the main words (her example "STOP ASKING")
+BROWN_TEXT = (84, 40, 24)        # dark brown for in-between words ("WHAT'S", "SEI")
 LEAF = (122, 142, 96)
 LEAF_DARK = (86, 104, 64)
 
@@ -143,20 +144,54 @@ def _underline(layer, x0, x1, y, colour):
     layer.alpha_composite(big.resize((big.width // S, big.height // S), Image.LANCZOS), (int(x0) - 7, int(y)))
 
 
-def _lines(title1: str, title2: str) -> list[tuple[str, bool]]:
-    """Headline rows: (text, highlighted). Word 2 = highlighted (lilac); *word* in either part = highlighted."""
-    rows: list[tuple[str, bool]] = []
-    for part, hl in ((title1, False), (title2, True)):
-        for ln in (part or "").replace("|", "\n").split("\n"):
-            ln = ln.strip()
-            if ln:
-                star = ln.startswith("*") and ln.endswith("*")
-                rows.append((ln.strip("*").upper(), hl or star))
-    return rows or [("TITEL", False)]
+def _lines(title1: str, title2: str) -> list[tuple[str, str]]:
+    """Headline rows: (text, role). role: "main" (green) for word 1, "mid" (brown) for the first rows of word 2,
+    "hl" (highlight colour) for the last row of word 2. *row* forces the highlight."""
+    rows: list[tuple[str, str]] = []
+    p1 = [x.strip() for x in (title1 or "").replace("|", "\n").split("\n") if x.strip()]
+    p2 = [x.strip() for x in (title2 or "").replace("|", "\n").split("\n") if x.strip()]
+    for ln in p1:
+        rows.append((ln.strip("*").upper(), "hl" if ln.startswith("*") and ln.endswith("*") else "main"))
+    for k, ln in enumerate(p2):
+        star = ln.startswith("*") and ln.endswith("*")
+        rows.append((ln.strip("*").upper(), "hl" if star or k == len(p2) - 1 else "mid"))
+    return rows or [("TITEL", "main")]
+
+
+def _photo_blend(canvas: Image.Image, photo: Image.Image, face_photo, p: dict):
+    """Her real photo (room, plant, window included) on the right, fading softly into the cream on the left –
+    like her example thumbnails. Never retouched. The photo always fills the right part to the top, right and
+    bottom edges. Returns (pbox = visible area, face box in the thumbnail)."""
+    ph_img = photo.convert("RGB")
+    vis_left = int(W * 0.34)                       # the photo is visible from here to the right edge
+    s = max(H / ph_img.height, (W - vis_left) / ph_img.width) * float(p.get("s", 1))
+    if face_photo:
+        fh = max(1e-3, face_photo[3] - face_photo[1]) * ph_img.height
+        s = max(s, min(H * 0.30 / fh, s * 1.8))   # face big enough (zooms into wide photos)
+    pw, ph = int(ph_img.width * s), int(ph_img.height * s)
+    img = ph_img.resize((pw, ph), Image.LANCZOS)
+    fcx = ((face_photo[0] + face_photo[2]) / 2) if face_photo else 0.5
+    fcy = ((face_photo[1] + face_photo[3]) / 2) if face_photo else 0.4
+    x = int(W * 0.72 - fcx * pw + float(p.get("dx", 0)) * W)
+    y = int(H * 0.38 - fcy * ph + float(p.get("dy", 0)) * H)
+    x = min(max(x, W - pw), vis_left)              # covers vis_left … right edge
+    y = min(max(y, H - ph), 0)                     # covers top … bottom
+    fb = None
+    if face_photo:
+        fb = (int(x + face_photo[0] * pw), int(y + face_photo[1] * ph), int(x + face_photo[2] * pw),
+              int(y + face_photo[3] * ph))
+    # soft fade from vis_left – ends before her face/hair so she is never faded
+    face_left = (fb[0] - int((fb[2] - fb[0]) * 0.6)) if fb else int(W * 0.62)
+    fade = int(max(170, min(W * 0.24, face_left - vis_left)))
+    ramp = np.clip((np.arange(pw) + x - vis_left) / max(1, fade), 0, 1) ** 1.4
+    mask = Image.fromarray((np.repeat(ramp[None, :], ph, 0) * 255).astype(np.uint8))
+    canvas.paste(img, (x, y), mask)
+    return (vis_left, 0, W, H), fb
 
 
 def compose(cut: Image.Image, face, title1: str, title2: str, scheme: str = "combo",
-            person: dict | None = None, text: dict | None = None) -> tm.Result:
+            person: dict | None = None, text: dict | None = None, photo: Image.Image | None = None,
+            photo_face=None) -> tm.Result:
     sch = SCHEMES.get(scheme, SCHEMES["combo"])
     canvas = Image.new("RGBA", (W, H), CREAM + (255,))
     # soft warm light + watercolour washes
@@ -169,10 +204,17 @@ def compose(cut: Image.Image, face, title1: str, title2: str, scheme: str = "com
     _branch(leaves, -20, 700, -0.95, 250, sch["leaf"], 3, 1.5)
     _branch(leaves, 60, 730, -0.6, 250, sch["leaf"], 4, 1.25)
     canvas.alpha_composite(leaves)
-    _waves(canvas, sch)
 
-    # her photo on the right, big, cut at the bottom edge; never covered by text
     p = person or {}
+    if photo is not None:
+        pbox, fb = _photo_blend(canvas, photo, photo_face, p)
+        # text may use the space up to her hair (not just up to where the photo starts)
+        tx_right = (fb[0] - int((fb[2] - fb[0]) * 0.7)) if fb else int(W * 0.58)
+        x, y, pw, ph = max(pbox[0], min(int(W * 0.62), tx_right)), 0, W - pbox[0], H
+        _waves(canvas, sch)   # the waves run over the photo's lower edge too
+        return _title_and_finish(canvas, sch, title1, title2, text, x, y, pw, ph, pbox, fb)
+    _waves(canvas, sch)
+    # cut-out on the right, big, cut at the bottom edge; never covered by text
     target_h = H * 1.04 * float(p.get("s", 1))
     s = target_h / cut.height
     if face:
@@ -200,7 +242,10 @@ def compose(cut: Image.Image, face, title1: str, title2: str, scheme: str = "com
     if face:
         fb = (int(x + face[0] * pw), int(y + face[1] * ph), int(x + face[2] * pw), int(y + face[3] * ph))
 
-    # headline on the left: as big as fits the free space left of her
+    return _title_and_finish(canvas, sch, title1, title2, text, x, y, pw, ph, pbox, fb)
+
+
+def _title_and_finish(canvas, sch, title1, title2, text, x, y, pw, ph, pbox, fb) -> tm.Result:
     rows0 = _lines(title1, title2)
     tx = text or {}
     left, right = 60 + int(float(tx.get("dx", 0)) * W), min(int(W * 0.60), max(x, int(W * 0.40)) - 20)
@@ -209,7 +254,7 @@ def compose(cut: Image.Image, face, title1: str, title2: str, scheme: str = "com
     def fit(rows):
         size = int(150 * float(tx.get("s", 1)))
         while size > 40:
-            fonts = [tm.font("black", int(size * (1.12 if hl else 1.0))) for _, hl in rows]
+            fonts = [tm.font("black", int(size * (1.12 if role == "hl" else 1.0))) for _, role in rows]
             widths = [f.getlength(t) for f, (t, _) in zip(fonts, rows)]
             heights = [f.size * 1.02 for f in fonts]
             if max(widths) <= area_w and sum(heights) <= H * 0.56:
@@ -217,7 +262,11 @@ def compose(cut: Image.Image, face, title1: str, title2: str, scheme: str = "com
             size -= 6
         return size, fonts, widths, heights
     # long rows ("INNERER FEIND") are split into one word per row when that makes the text bigger
-    split = [(w_, hl) for t, hl in rows0 for w_ in t.split()]
+    split = []
+    for t, role in rows0:   # "WHAT'S WRONG" → "WHAT'S" (brown) + "WRONG" (highlight)
+        ws = t.split()
+        for j, w_ in enumerate(ws):
+            split.append((w_, role if (role != "hl" or j == len(ws) - 1) else "mid"))
     cand = [rows0] + ([split] if len(split) > len(rows0) and len(split) <= 4 else [])
     best = max(cand, key=lambda r: fit(r)[0])
     rows = best
@@ -228,8 +277,8 @@ def compose(cut: Image.Image, face, title1: str, title2: str, scheme: str = "com
     boxes = []
     yy = top
     cx = left + area_w / 2
-    for (t, hl), f, wdt, hgt in zip(rows, fonts, widths, heights):
-        col = sch["hl"] if hl else sch["main"]
+    for (t, role), f, wdt, hgt in zip(rows, fonts, widths, heights):
+        col = {"hl": sch["hl"], "mid": BROWN_TEXT}.get(role, sch["main"])
         d.text((cx, yy + hgt / 2), t, font=f, fill=col + (255,), anchor="mm")
         boxes.append((int(cx - wdt / 2), int(yy), int(cx + wdt / 2), int(yy + hgt)))
         yy += hgt

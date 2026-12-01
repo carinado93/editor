@@ -260,8 +260,9 @@ def _render(wid: str, v: dict) -> dict:
                                             ("bottom", box[3] >= ph_ * 0.988)) if hit)
     if v["spec"].get("botanical"):
         from . import thumb_botanical
+        photo = Image.open(d / "photo.png").convert("RGB") if (d / "photo.png").exists() and st.get("photo_face") else None
         res = thumb_botanical.compose(cut, st.get("face"), spec.title1, spec.title2, v["spec"]["botanical"],
-                                      spec.person, spec.text)
+                                      spec.person, spec.text, photo=photo, photo_face=st.get("photo_face"))
     else:
         res = thumbmaker.compose(bg, cut, st.get("face"), spec)
     png = thumbmaker.to_png(res.image)

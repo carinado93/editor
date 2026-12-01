@@ -414,3 +414,8 @@ All drawn from scratch in Carina's colours/fonts – no CapCut assets (templates
   brush underline + shine doodle, her cut-out right (no shadow, photo-border edge faded). Colour schemes combo /
   lilac / yellow / green, chosen per version. Brand colours measured from her example (lilac #BA84B4,
   yellow #FDCA55, dark green #424A22) – replace with the exact website palette when she sends it.
+- Botanical look v2 (after her GPT example "STOP ASKING WHAT'S WRONG"): no cut-out any more – her real photo
+  (room, plant, window) fills the right side and fades softly into the cream (fade stops before her hair/face),
+  so there are no cut-out edges at all. Rows coloured like the example: word 1 olive green, first rows of word 2
+  dark brown, last row highlighted (lilac/yellow/green by scheme); long rows split into one word per row when
+  that makes the text bigger. Falls back to the cut-out when no original photo is stored.
