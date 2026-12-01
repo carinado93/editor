@@ -428,3 +428,4 @@ All drawn from scratch in Carina's colours/fonts – no CapCut assets (templates
   filled in where she stands (inpaint with a generous margin), softly out of focus, and continued to the left with
   mirrored copies; she stays sharp on top via the cut-out mask (same photo underneath → no visible edges). Only a
   light, smooth cream veil (max 66 % at the far left) behind the text, so the room shows everywhere.
+- Botanical v5: she is never see-through – the cream veil, tint and airy lift only touch the room (mask), the title stops before her hair/hands (mask-based right edge).

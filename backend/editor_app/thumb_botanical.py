@@ -252,7 +252,7 @@ def compose(cut: Image.Image, face, title1: str, title2: str, scheme: str = "com
 def _title_and_finish(canvas, sch, title1, title2, text, x, y, pw, ph, pbox, fb) -> tm.Result:
     rows0 = _lines(title1, title2)
     tx = text or {}
-    left, right = 60 + int(float(tx.get("dx", 0)) * W), min(int(W * 0.60), max(x, int(W * 0.40)) - 20)
+    left, right = 60 + int(float(tx.get("dx", 0)) * W), min(int(W * 0.60), max(x, int(W * 0.34)) - 20)
     area_w = right - left
 
     def fit(rows):
@@ -384,8 +384,12 @@ def _cover_photo(photo: Image.Image, face_photo, p: dict, mask: Image.Image | No
         k += 1
         room.paste(flip if k % 2 else empty, (xx, y))
     room = room.filter(ImageFilter.GaussianBlur(14))      # soft-focus room (like the references)
+    pmask = None
     if m_full is not None:              # her, sharp, on top of the soft room (seam hidden: same photo underneath)
-        room.paste(big, (x, y), m_full.filter(ImageFilter.GaussianBlur(2)))
+        soft = m_full.filter(ImageFilter.GaussianBlur(2))
+        room.paste(big, (x, y), soft)
+        pmask = Image.new("L", (W, H), 0)
+        pmask.paste(soft, (x, y))
     else:                               # no mask: the sharp photo fades into the soft room on its left side
         feather = min(260, pw // 2)
         fm = np.ones((ph, pw), np.float32)
@@ -395,7 +399,7 @@ def _cover_photo(photo: Image.Image, face_photo, p: dict, mask: Image.Image | No
     if face_photo:
         fb = (int(x + face_photo[0] * pw), int(y + face_photo[1] * ph), int(x + face_photo[2] * pw),
               int(y + face_photo[3] * ph))
-    return room, fb
+    return room, fb, pmask
 
 
 def compose_reference(photo: Image.Image, face_photo, title1: str, title2: str, scheme: str = "combo",
@@ -405,11 +409,14 @@ def compose_reference(photo: Image.Image, face_photo, title1: str, title2: str, 
     bright and airy, cream fade behind the text on the left, her face softly lit, 1 watercolour patch, 2 sprigs,
     1 wave with a thin gold line, 2-row title, small doodle, one brush underline."""
     sch = SCHEMES.get(scheme, SCHEMES["combo"])
-    bg, fb = _cover_photo(photo, face_photo, person or {}, mask)
-    # bright, airy, warm (like the references) – a light lift, not a retouch
+    bg, fb, pmask = _cover_photo(photo, face_photo, person or {}, mask)
+    # she is never see-through: veil, tint and the airy lift only touch the room, not her
+    pm = (np.asarray(pmask).astype(np.float32) / 255)[..., None] if pmask is not None else np.zeros((H, W, 1), np.float32)
+    room_only = 1 - pm
     a = np.asarray(bg).astype(np.float32) / 255
-    a = 1 - (1 - a) * 0.88                                   # lift shadows/mids a little (airy, still crisp)
-    a = a * 0.94 + np.array(CREAM, np.float32) / 255 * 0.06  # warm cream tint in the room
+    lifted = 1 - (1 - a) * 0.88                              # airy room
+    lifted = lifted * 0.94 + np.array(CREAM, np.float32) / 255 * 0.06
+    a = a * pm + lifted * room_only
     # face softly highlighted: gentle light around the face
     if fb:
         cx, cy = (fb[0] + fb[2]) / 2, (fb[1] + fb[3]) / 2
@@ -420,7 +427,8 @@ def compose_reference(photo: Image.Image, face_photo, title1: str, title2: str, 
     # cream fade behind the text (left), the room still faintly visible
     x = np.linspace(0, 1, W, dtype=np.float32)
     fade = (np.clip((0.62 - x) / 0.62, 0, 1) ** 1.2 * 0.66).astype(np.float32)   # smooth light veil, room shows everywhere
-    a = a * (1 - fade[None, :, None]) + (np.array(CREAM, np.float32) / 255) * fade[None, :, None]
+    fmap = fade[None, :, None] * room_only                  # the veil goes behind her, never over her
+    a = a * (1 - fmap) + (np.array(CREAM, np.float32) / 255) * fmap
     canvas = Image.fromarray((np.clip(a, 0, 1) * 255).astype(np.uint8)).convert("RGBA")
     # one watercolour patch top-left (+ a yellow wash on the left edge in the combo look)
     canvas.alpha_composite(_wash((W, H), sch["wash"], [(150, 20, 200), (40, 110, 150)], 7))
@@ -448,5 +456,10 @@ def compose_reference(photo: Image.Image, face_photo, title1: str, title2: str, 
     bd.line([(x_ * S, y_ * S) for x_, y_ in line], fill=sch["line"] + (230,), width=int(2.2 * S), joint="curve")
     canvas.alpha_composite(big.resize((W, H), Image.LANCZOS))
     tx_right = (fb[0] - int((fb[2] - fb[0]) * 0.75)) if fb else int(W * 0.58)
-    tx_right = max(int(W * 0.40), min(int(W * 0.60), tx_right))
+    if pmask is not None:   # never write on her: stop before her hair/hands in the rows where the title sits
+        band = np.asarray(pmask)[int(H * 0.12):int(H * 0.80)] > 100
+        cols = np.nonzero(band.any(axis=0))[0]
+        if len(cols):
+            tx_right = min(tx_right, int(cols[0]) - 24)
+    tx_right = max(int(W * 0.36), min(int(W * 0.60), tx_right))
     return _title_and_finish(canvas, sch, title1, title2, text, tx_right, 0, W - tx_right, H, (tx_right, 0, W, H), fb)
