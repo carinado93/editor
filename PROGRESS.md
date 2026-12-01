@@ -430,3 +430,4 @@ All drawn from scratch in Carina's colours/fonts – no CapCut assets (templates
   light, smooth cream veil (max 66 % at the far left) behind the text, so the room shows everywhere.
 - Botanical v5: she is never see-through – the cream veil, tint and airy lift only touch the room (mask), the title stops before her hair/hands (mask-based right edge).
 - Botanical v6 (1:1 with references, nothing see-through): room turned into a calm high-key cream surface (shapes faintly kept, solid cream behind the title), she natural and solid, leaves/waves/watercolour patch opaque.
+- Cut-out keeps only her (`thumb_cutout.only_person`: IS-Net matte limited to the MediaPipe person zone) – desk/chair gone; edges where the photo itself cuts her off fade out in the botanical look.

@@ -386,7 +386,13 @@ def _cover_photo(photo: Image.Image, face_photo, p: dict, mask: Image.Image | No
     room = room.filter(ImageFilter.GaussianBlur(3))       # room only very slightly soft (references: recognisable)
     pmask = None
     if m_full is not None:              # her, sharp, on top of the soft room (seam hidden: same photo underneath)
-        soft = m_full.filter(ImageFilter.GaussianBlur(2))
+        ma = np.asarray(m_full).astype(np.float32)
+        fade = max(12, pw // 14)        # where the PHOTO cuts her off (left/right edge inside the thumbnail): fade out
+        if x > 0 and (ma[:, 0] > 128).mean() > 0.05:
+            ma[:, :fade] *= np.linspace(0, 1, fade)[None, :] ** 1.3
+        if x + pw < W and (ma[:, -1] > 128).mean() > 0.05:
+            ma[:, -fade:] *= np.linspace(1, 0, fade)[None, :] ** 1.3
+        soft = Image.fromarray(ma.astype(np.uint8)).filter(ImageFilter.GaussianBlur(2))
         room.paste(big, (x, y), soft)
         pmask = Image.new("L", (W, H), 0)
         pmask.paste(soft, (x, y))

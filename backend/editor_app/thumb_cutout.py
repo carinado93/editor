@@ -81,6 +81,30 @@ def alpha_matting(rgb: np.ndarray, mask: np.ndarray, fg_t: int = 240, bg_t: int 
     return np.clip(a, 0, 1).astype(np.float32)
 
 
+def only_person(img: Image.Image, alpha: np.ndarray, segmenter=None) -> np.ndarray:
+    """IS-Net keeps every foreground object (desk, microphone, chair). Keep only what the person segmentation
+    (MediaPipe: hair, face, body, clothes) says is her – slightly widened so hair strands and fingers stay."""
+    import cv2
+
+    from . import fx
+    seg = segmenter or fx.Segmenter()
+    try:
+        pm = np.asarray(seg.mask(img)).astype(np.float32) / 255
+    except Exception:  # noqa: BLE001 – segmentation not available: keep the IS-Net matte
+        return alpha
+    finally:
+        if segmenter is None:
+            seg.close()
+    person = (pm > 0.35).astype(np.uint8)
+    n, lab, stats, _ = cv2.connectedComponentsWithStats(person, 8)
+    if n > 2:                                  # largest person blob only
+        person = (lab == 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))).astype(np.uint8)
+    k = max(9, int(min(img.size) * 0.012)) | 1
+    zone = cv2.dilate(person, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+    zone = cv2.GaussianBlur(zone.astype(np.float32), (k, k), 0)
+    return np.clip(alpha * np.clip(zone * 1.4, 0, 1), 0, 1).astype(np.float32)
+
+
 # ---------------------------------------------------------------- cleanup
 
 def _hsv(rgb: np.ndarray):
@@ -335,6 +359,8 @@ def cutout(photo: Image.Image, face: list[float] | None = None, segmenter=None) 
                 seg.close()
         engine = "mediapipe"
     a = alpha_matting(rgb, m)
+    if engine == "isnet":
+        a = only_person(work, a, segmenter)    # no desk, microphone, chair – only her
     fpx = None
     if face:
         fpx = (face[0] * work.width, face[1] * work.height, face[2] * work.width, face[3] * work.height)
