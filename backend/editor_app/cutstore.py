@@ -614,7 +614,7 @@ def set_overlays(pid: str, overlays: list[dict], label: str = "before saving") -
                 item["type"] = o.get("type") if o.get("type") in fx.TYPES else "headline"
                 places = fx.TYPES[item["type"]][2]
                 item["place"] = o.get("place") if o.get("place") in places else places[0]
-                item["title"] = str(o.get("title") or "").strip()[:80]
+                item["title"] = str(o.get("title") or "").strip()[:200]
                 item["items"] = [str(x).strip()[:60] for x in o.get("items") or [] if str(x).strip()][:6]
                 item["item_t"] = [round(float(x), 2) for x in o.get("item_t") or []][:6]
                 item["why"] = str(o.get("why") or "")[:160]
@@ -633,6 +633,17 @@ def set_overlays(pid: str, overlays: list[dict], label: str = "before saving") -
                         item[nk] = round(max(-1.0, min(1.0, float(o.get(nk) or 0))), 3)
                     except (TypeError, ValueError):
                         item[nk] = 0.0
+                # dragged positions (CapCut-style editor): video card and single text lines, 0..1 of the frame
+                try:
+                    c = o.get("card") or {}
+                    if c:
+                        item["card"] = {k: round(max(0.0, min(1.0, float(c[k]))), 3) for k in ("x", "y", "s") if c.get(k) is not None}
+                    lx = o.get("line_xy")
+                    if isinstance(lx, list) and lx:
+                        item["line_xy"] = [[round(max(0.0, min(1.0, float(a))), 3), round(max(0.0, min(1.0, float(b))), 3)]
+                                           for a, b in lx[:12]]
+                except (TypeError, ValueError, KeyError):
+                    pass
             clean.append(item)
         cl["overlays"] = clean
     return _change(pid, fn)

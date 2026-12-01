@@ -294,6 +294,51 @@ function FxVersions({ id, onCuts }: { id: string; onCuts: (c: CutView) => void }
 }
 
 /** Große Effekte im ganzen Video (YouTube / Reel veredeln) plus Zeitraffer/Zeitlupe. */
+/** CapCut-style layout editor: drag the video card and every text line to where you want them. */
+function DragLayout({ o, portrait, onChange }: { o: Overlay; portrait?: boolean; onChange: (p: Partial<Overlay>) => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  const lines = (o.title ?? "").replace(/\|/g, "\n").split("\n").map((x) => x.trim()).filter(Boolean);
+  const card = { x: o.card?.x ?? 0.5, y: o.card?.y ?? (portrait ? 0.64 : 0.6), s: o.card?.s ?? (portrait ? 0.42 : 0.46) };
+  // default line spots = the staircase (until she drags one)
+  const defXY = lines.map((_, k) => [0.3 + k * 0.06, 0.16 + k * 0.09]);
+  const xy = lines.map((_, k) => o.line_xy?.[k] ?? defXY[k]);
+  const drag = (what: "card" | number) => (e: React.PointerEvent) => {
+    e.preventDefault();
+    const el = box.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const move = (ev: PointerEvent) => {
+      const x = Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width));
+      const y = Math.max(0, Math.min(1, (ev.clientY - r.top) / r.height));
+      const rx = Math.round(x * 1000) / 1000, ry = Math.round(y * 1000) / 1000;
+      if (what === "card") onChange({ card: { ...card, x: rx, y: ry } });
+      else onChange({ line_xy: xy.map((p, k) => (k === what ? [rx, ry] : p)) });
+    };
+    const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  };
+  return (
+    <div className="drag-layout small">
+      <div className="muted">✋ Drag the video and each text line to where you want them (the big video shows it after saving).</div>
+      <div ref={box} className={`drag-stage ${portrait ? "portrait" : ""}`}>
+        <div className="drag-card" onPointerDown={drag("card")}
+          style={{ left: `${card.x * 100}%`, top: `${card.y * 100}%`, width: `${card.s * 100}%`, height: `${card.s * 100}%` }}>🎥 your video</div>
+        {lines.map((ln, k) => (
+          <div key={k} className="drag-line" onPointerDown={drag(k)} style={{ left: `${xy[k][0] * 100}%`, top: `${xy[k][1] * 100}%` }}>
+            {ln.replace(/\*/g, "")}
+          </div>
+        ))}
+      </div>
+      <label>Video size
+        <input type="range" min={0.2} max={0.9} step={0.02} value={card.s} onChange={(e) => onChange({ card: { ...card, s: Number(e.target.value) } })} />
+        {Math.round(card.s * 100)} %
+      </label>
+      {(o.line_xy || o.card) && <button className="link" onClick={() => onChange({ line_xy: undefined, card: undefined })}>reset to the standard layout</button>}
+    </div>
+  );
+}
+
 /** Text field where Enter makes a new line (grows with the text). */
 function TextBox(props: React.TextareaHTMLAttributes<HTMLTextAreaElement> & { value: string }) {
   const lines = String(props.value ?? "").split("\n").length;
@@ -832,6 +877,7 @@ export function EffectsEditor({ items: source, allowedInit, time, outTime, toSrc
                 </button>
               </div>
               {DESC[o.type ?? ""] && <div className="small muted fx-desc">ⓘ {DESC[o.type ?? ""]}</div>}
+              {(o.type === "card" || o.type === "headline") && <DragLayout o={o} onChange={(p) => upd(i, p)} />}
               {STUDIO_FIELDS[o.type ?? ""] && <StudioFields o={o} spec={STUDIO_FIELDS[o.type ?? ""]} onChange={(p) => upd(i, p)} />}
               {o.type === "loop" && (o.items ?? []).length > 0 && (() => {
                 const n = (o.items ?? []).length;

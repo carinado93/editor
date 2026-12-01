@@ -505,7 +505,8 @@ def draw_headline(layer, ctx, it, t, d, place):
         if max(widths) + stair <= (x1 - x0) or size <= 24:
             break
         size -= 4
-    times = item_times(n, it.get("times"), d, first=0.1)
+    free = it.get("line_xy") if isinstance(it.get("line_xy"), list) else None
+    times = [0.1 + 0.15 * k for k in range(n)] if free else item_times(n, it.get("times"), d, first=0.1)
     lh = size * 1.05 * ctx.u
     total_shift = max(0, (x1 - x0) - max(widths))
     step = min(total_shift / max(1, n - 1), (x1 - x0) * 0.12) if n > 1 else 0
@@ -526,7 +527,11 @@ def draw_headline(layer, ctx, it, t, d, place):
         out = min(1.0, max(0.0, (d - t) / 0.25))
         x = x0 + k * step
         y = ty + k * lh + (1 - prog) * 40 * ctx.u
-        paste_scaled(layer, im, (x + im.width / 2, y + im.height / 2), 1.0, min(1.0, prog * 1.5) * out)
+        cxy = (x + im.width / 2, y + im.height / 2)
+        if free and k < len(free) and isinstance(free[k], (list, tuple)) and len(free[k]) == 2:
+            # this line was dragged by Carina: its centre is exactly where she put it
+            cxy = (float(free[k][0]) * ctx.w, float(free[k][1]) * ctx.h + (1 - prog) * 40 * ctx.u)
+        paste_scaled(layer, im, cxy, 1.0, min(1.0, prog * 1.5) * out)
 
 
 def draw_checklist(layer, ctx, it, t, d, place):
@@ -1647,7 +1652,9 @@ def render_frame(frame: Image.Image, it: dict, t: float, d: float, ctx: Ctx, mas
         scene = ctx.cache.get("bg") or lavender_bg(w, h)
         ctx.cache["bg"] = scene
         layer = scene.copy()
-        scale = 0.42 if ctx.portrait else 0.46
+        card = it.get("card") or {}
+        scale = float(card.get("s") or (0.42 if ctx.portrait else 0.46))
+        scale = max(0.15, min(0.95, scale))
         k = ease_out(t / 0.45)
         sc = 1 - (1 - scale) * k
         cw, ch = int(w * sc), int(h * sc)
@@ -1655,9 +1662,13 @@ def render_frame(frame: Image.Image, it: dict, t: float, d: float, ctx: Ctx, mas
         m = Image.new("L", (cw, ch), 0)
         ImageDraw.Draw(m).rounded_rectangle((0, 0, cw - 1, ch - 1), radius=int(28 * ctx.u * k + 1), fill=255)
         small.putalpha(m)
-        cy = h * (0.64 if ctx.portrait else 0.6) * k + (h / 2) * (1 - k)
+        # Carina can drag the card anywhere (card = {"x","y"} centre 0..1, "s" size); default: centred, lower half
+        cxn = float(card.get("x") if card.get("x") is not None else 0.5)
+        cyn = float(card.get("y") if card.get("y") is not None else (0.64 if ctx.portrait else 0.6))
+        cy = h * cyn * k + (h / 2) * (1 - k)
+        cx = w * cxn * k + (w / 2) * (1 - k)
         sh = _shadow(small, int(18 * ctx.u), int(12 * ctx.u), alpha=70) if k > 0.98 else small
-        layer.alpha_composite(sh, (int(w / 2 - sh.width / 2), int(cy - sh.height / 2)))
+        layer.alpha_composite(sh, (int(cx - sh.width / 2), int(cy - sh.height / 2)))
         draw_headline(layer, ctx, dict(it, place="side"), max(0.0, t - 0.3), d, "side")
         return Image.blend(base, layer, vis).convert("RGB")
 

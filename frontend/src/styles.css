@@ -2448,3 +2448,14 @@ label > .pick { display: block; margin-top: 4px; }
 .reel-tl-trim { display: flex; flex-direction: column; gap: 4px; }
 .reel-tl-trim > div { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .reel-tl-lbl { font-weight: 600; color: #5a3d94; min-width: 120px; }
+
+/* drag layout editor (video card + text lines) */
+.drag-layout { display: flex; flex-direction: column; gap: 6px; margin: 4px 0; }
+.drag-stage { position: relative; width: 100%; max-width: 520px; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden;
+  background: linear-gradient(180deg, #efe7fb, #ddd0f3); border: 1px solid #d9cbf2; touch-action: none; user-select: none; }
+.drag-stage.portrait { aspect-ratio: 9 / 16; max-width: 260px; }
+.drag-card { position: absolute; transform: translate(-50%, -50%); background: #3d3550; color: #fff; border-radius: 10px;
+  display: grid; place-items: center; font-size: 12px; cursor: grab; box-shadow: 0 6px 14px rgba(40, 20, 70, .25); aspect-ratio: auto; }
+.drag-line { position: absolute; transform: translate(-50%, -50%); font-weight: 800; color: #5a3d94; font-size: 15px; white-space: nowrap;
+  cursor: grab; padding: 1px 6px; border-radius: 6px; background: rgba(255,255,255,.55); border: 1px dashed #8f6fc9; }
+.drag-line:active, .drag-card:active { cursor: grabbing; }
