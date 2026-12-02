@@ -2490,3 +2490,5 @@ body.demo * { scroll-behavior: smooth; }
 .demo-save { font-weight: 700; color: #4f8a5b; background: #e4f2e6; border-radius: 999px; padding: 4px 12px; }
 .demo-compare .btn { margin-left: auto; width: auto; flex: 0 0 auto; text-decoration: none; }
 .timeline .playhead { z-index: 2; }
+.fx-live { transition: opacity .25s ease; }
+.ov-fx-badge { display: none !important; }  /* effects now play live in the big video */

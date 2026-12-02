@@ -591,7 +591,9 @@ export function ProjectView({ id }: { id: string }) {
             <div className="video-wrap">
               {liveFx && (
                 <video key={liveFx.id + liveFx.v} ref={liveRef} className="fx-live" src={`/api/projects/${id}/effects/live/${liveFx.id}?v=${liveFx.v}`}
-                  muted playsInline preload="auto" onLoadedData={syncLive} />
+                  muted playsInline preload="auto" style={{ opacity: 0 }}
+                  onLoadedData={(e) => { syncLive(); e.currentTarget.style.opacity = "1"; }}
+                  onError={(e) => { e.currentTarget.style.display = "none"; }} />
               )}
               <video ref={video} src={api.proxyUrl(id, project.preview_v)} controls preload="auto" playsInline
                 onError={() => setPreviewBroken(true)} onLoadedMetadata={() => setPreviewBroken(false)} />

@@ -642,8 +642,29 @@ def effect_live(pid: str, fid: str, v: str = ""):
     out = cache / f"{fid}_{key}.mp4"
     if out.exists():
         return FileResponse(out, media_type="video/mp4", headers={"Cache-Control": "max-age=3600"})
+    import threading
+    lock = _LIVE_LOCKS.setdefault(f"{pid}:{fid}", threading.Lock())
+    with lock:   # two requests for the same effect (prefetch + player) build it only once
+        if not out.exists():
+            _build_live(pid, item, keep, fid, cache, out)
+    if not out.exists():
+        raise UserError("The live preview could not be created.")
+    return FileResponse(out, media_type="video/mp4", headers={"Cache-Control": "max-age=3600"})
+
+
+_LIVE_LOCKS: dict = {}
+
+
+def _build_live(pid, item, keep, fid, cache, out):
+    import subprocess
+
+    import numpy as np
+    from PIL import Image
+
+    from . import fx, fxrender, gaze
     for old in cache.glob(f"{fid}_*.mp4"):
-        old.unlink(missing_ok=True)
+        if not old.name.endswith(".part.mp4"):
+            old.unlink(missing_ok=True)
     p = projects.load(pid)
     info = p.get("info") or {}
     sw, sh = info.get("width", 1920), info.get("height", 1080)
@@ -695,10 +716,8 @@ def effect_live(pid: str, fid: str, v: str = ""):
     finally:
         if seg:
             seg.close()
-    if not tmp.exists():
-        raise UserError("The live preview could not be created.")
-    tmp.replace(out)
-    return FileResponse(out, media_type="video/mp4", headers={"Cache-Control": "max-age=3600"})
+    if tmp.exists():
+        tmp.replace(out)
 
 
 class ClipEffectsBody(BaseModel):
