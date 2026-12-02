@@ -431,3 +431,16 @@ All drawn from scratch in Carina's colours/fonts – no CapCut assets (templates
 - Botanical v5: she is never see-through – the cream veil, tint and airy lift only touch the room (mask), the title stops before her hair/hands (mask-based right edge).
 - Botanical v6 (1:1 with references, nothing see-through): room turned into a calm high-key cream surface (shapes faintly kept, solid cream behind the title), she natural and solid, leaves/waves/watercolour patch opaque.
 - Cut-out keeps only her (`thumb_cutout.only_person`: IS-Net matte limited to the MediaPipe person zone) – desk/chair gone; edges where the photo itself cuts her off fade out in the botanical look.
+
+## 2 Dec 2026 – Recording mode (Aufnahme-Modus) for screen recordings
+- `frontend/src/demo.ts`: on/off via Settings › "Recording mode" or `?demo=1` / `?demo=0` (stored in localStorage).
+  Display only – no request, file or project setting is changed. A MutationObserver rewrites visible TEXT nodes
+  (and title tooltips): Windows/Unix paths → `C:\Videos\mein-video.mp4`, file names → mein-video.mp4 / mein-bild.png,
+  e-mails → creator@example.com, her name / handles → "Creator"; links, downloads and form values keep the real
+  names. Project names that are just the file name show as "Mein Video" (`displayName`). console.* silenced;
+  engine info, transcript tech line, update banner hidden; header subtitle neutral; small "● Recording mode" pill.
+- Calm fade-ins for panels/cards/banners, smooth progress (respects prefers-reduced-motion); no shake/glitch.
+- Cut timeline now colours removed parts by reason (pauses, slips/retakes, no eye contact, filler, by you) with a
+  legend and removed seconds (all modes). In recording mode: big "Before → After −x %" card + "Make the thumbnail →".
+- Tested in a real browser with a sample video (upload → progress → timeline → thumbnail): no name/path leaks,
+  0 console messages; ?demo=0 shows everything as before.

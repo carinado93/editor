@@ -1,3 +1,4 @@
+import { displayName } from "./demo";
 import { useEffect, useRef, useState } from "react";
 import { api, type Project, type TmState, type TmVersion } from "./api";
 
@@ -43,7 +44,7 @@ export function ThumbMakerPage({ wid }: { wid?: string }) {
         </p>
         <h4>From a YouTube project</h4>
         <div className="carousel-list small">
-          {projects.map((p) => <a key={p.id} className="chip" href={`#/thumbnail/${p.id}`}>{p.name}</a>)}
+          {projects.map((p) => <a key={p.id} className="chip" href={`#/thumbnail/${p.id}`}>{displayName(p.name, p.original_name)}</a>)}
           {!projects.length && <span className="muted">No finished YouTube project yet.</span>}
         </div>
         <h4>Without a video (upload a photo)</h4>
@@ -100,7 +101,7 @@ function ThumbMaker({ wid }: { wid: string }) {
       <section className="card">
         <div className="letter-head">
           <a title="Back – to all thumbnails" className="link" href={st.has_video ? `#/p/${wid}` : "#/thumbnail"}>← back</a>
-          <h2 style={{ margin: 0 }}>{st.has_video ? `Thumbnail · ${st.name}` : "Thumbnail maker"}</h2>
+          <h2 style={{ margin: 0 }}>{st.has_video ? `Thumbnail · ${displayName(st.name)}` : "Thumbnail maker"}</h2>
         </div>
         {err && <div className="banner error small">{err}</div>}
 

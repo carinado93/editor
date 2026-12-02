@@ -1,3 +1,4 @@
+import { setDemo, useDemo } from "./demo";
 import { useEffect, useState } from "react";
 import { api, type ImageGenSettings } from "./api";
 
@@ -30,6 +31,7 @@ export function Settings() {
   return (
     <div className="page">
       <h2>Settings</h2>
+      <RecordingMode />
       <section className="card settings-card">
         <h3>Claude (best texts)</h3>
         {st?.configured ? (
@@ -178,6 +180,26 @@ function ImageGenSettingsCard() {
       <p className="small muted">The key stays only on your PC in the <code>.env</code> file. The price is shown before every generation.</p>
       {msg && <div className="banner small">{msg}</div>}
       {err && <div className="banner error small">⚠ {err}</div>}
+    </section>
+  );
+}
+
+/** Aufnahme-Modus für Bildschirmaufnahmen (nur Anzeige, nichts an Dateien oder Projekten wird geändert). */
+function RecordingMode() {
+  const on = useDemo();
+  return (
+    <section className="card settings-card">
+      <h3>🎥 Recording mode (Aufnahme-Modus)</h3>
+      <label className="check-line">
+        <input type="checkbox" checked={on} onChange={(e) => setDemo(e.target.checked)} />{" "}
+        <strong>Recording mode on</strong>
+      </label>
+      <p className="small muted">
+        For screen recordings of the app: file paths, folder names, file names and your name are replaced by neutral
+        names (e.g. “mein-video.mp4”), technical info and console output are hidden, steps fade in calmly.
+        Only the display changes – your files, projects and settings stay exactly as they are.
+        Also works with the address: <code>http://127.0.0.1:8000/?demo=1</code> (on) and <code>?demo=0</code> (off).
+      </p>
     </section>
   );
 }

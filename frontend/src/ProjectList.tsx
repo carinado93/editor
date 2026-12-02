@@ -1,3 +1,4 @@
+import { displayName } from "./demo";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { api, formatSize, formatTime, type Mode, type Project, type SystemInfo } from "./api";
 import { dismiss, queueFiles, subscribe, type UploadState } from "./uploads";
@@ -175,7 +176,7 @@ export function ProjectList({ system }: { system: SystemInfo | null }) {
                   )}</div>
                 <div className="project-body">
                   <div className="project-title">
-                    <strong>{p.name}</strong>
+                    <strong>{displayName(p.name, p.original_name)}</strong>
                     <span className={`pill mode-${p.mode}`}>{system?.modes[p.mode] ?? p.mode}</span>
                   </div>
                   <div className="muted small">

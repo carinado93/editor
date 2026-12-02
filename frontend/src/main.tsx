@@ -1,3 +1,4 @@
+import { initDemo, useDemo } from "./demo";
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "@fontsource/cormorant-garamond/600.css";
@@ -92,6 +93,7 @@ function UpdateBanner() {
 
 function App() {
   const hash = useHash();
+  const demo = useDemo();
   const [system, setSystem] = useState<SystemInfo | null>(null);
   const [offline, setOffline] = useState(false);
 
@@ -108,7 +110,7 @@ function App() {
           <span className="brand-mark">C</span>
           <span>
             <span className="brand-name">Video-Editor</span>
-            <span className="brand-sub">for Carina Dorca</span>
+            <span className="brand-sub">{demo ? "your videos, edited automatically" : "for Carina Dorca"}</span>
           </span>
         </a>
         <nav className="topnav">
@@ -144,7 +146,8 @@ function App() {
           </div>
         )}
       </header>
-      <UpdateBanner />
+      {!demo && <UpdateBanner />}
+      {demo && <div className="demo-pill" title="Recording mode – only the display is changed">● Recording mode</div>}
       <Tooltips />
       {offline && <div className="banner error page">No connection to the engine. Please start the app with start.bat.</div>}
       {system && !system.ffmpeg && <div className="banner error page">ffmpeg is missing. Please start the app with start.bat, it installs it.</div>}
@@ -170,6 +173,8 @@ function App() {
     </>
   );
 }
+
+initDemo();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

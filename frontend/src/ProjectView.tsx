@@ -1,3 +1,4 @@
+import { displayName, useDemo } from "./demo";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { YoutubePackage } from "./YoutubePackage";
 import { ReelPackage } from "./ReelPackage";
@@ -45,6 +46,7 @@ function findAt<T>(list: T[], t: number, start: (x: T) => number): number {
 /** Zu einem Schritt scrollen (ohne die #/p/…-Adresse der App zu ändern). */
 export function ProjectView({ id }: { id: string }) {
   const [project, setProject] = useState<Project | null>(null);
+  const demo = useDemo();
   const srcToOutRef = useRef<(t: number) => number>((t) => t);
   const [panel, setPanel] = useState<string>(() => { try { return localStorage.getItem("cc-panel") || "cut"; } catch { return "cut"; } });
   useEffect(() => { try { localStorage.setItem("cc-panel", panel); } catch { /* egal */ } }, [panel]);
@@ -511,6 +513,24 @@ export function ProjectView({ id }: { id: string }) {
   const noisesCut = cuts?.evaluation.pauses.filter((p) => !p.kept && p.noise).length ?? 0;
   const oldDur = cuts?.evaluation.old_duration ?? project.info?.duration ?? 0;
   const newDur = cuts?.evaluation.new_duration ?? 0;
+  // removed parts with their reason (pause / slip of the tongue / no eye contact / filler / by you) – display only
+  const removed = (() => {
+    const keepL = cuts?.evaluation.keep ?? [];
+    const flags = cuts?.evaluation.flags ?? [];
+    const duration = project.info?.duration ?? 0;
+    if (!keepL.length || !duration) return [] as { a: number; b: number; why: string }[];
+    const gaps: [number, number][] = [];
+    let t = 0;
+    for (const [a, b] of keepL) { if (a - t > 0.05) gaps.push([t, a]); t = b; }
+    if (duration - t > 0.05) gaps.push([t, duration]);
+    return gaps.map(([a, b]) => {
+      const fl = words.filter((w) => (w.s + w.e) / 2 >= a && (w.s + w.e) / 2 <= b).map((w) => flags[w.i]).filter(Boolean) as string[];
+      const why = fl.includes("blick") ? "gaze" : fl.some((f) => ["retake", "doppelt", "fragment", "signal"].includes(f)) ? "slip"
+        : fl.includes("fuellwort") ? "filler" : fl.includes("manuell") ? "manual" : "pause";
+      return { a, b, why };
+    });
+  })();
+  const removedSum = (k: string) => removed.filter((r) => r.why === k).reduce((x, r) => x + (r.b - r.a), 0);
   const duration = project.info?.duration ?? 0;
   const r = project.render;
   const rendering = r && (r.status === "warteschlange" || r.status === "arbeitet");
@@ -533,7 +553,7 @@ export function ProjectView({ id }: { id: string }) {
         <a title="Back – to all projects" href="#/" className="link">
           ← All projects
         </a>
-        <h2>{project.name}</h2>
+        <h2>{displayName(project.name, project.original_name, demo)}</h2>
         {project.info && (
           <span className="muted small">
             {formatTime(project.info.duration)} · {project.info.width}×{project.info.height} · {Math.round(project.info.fps)} fps
@@ -615,7 +635,25 @@ export function ProjectView({ id }: { id: string }) {
                   <span key={k} className="keep" style={{ left: `${(a / duration) * 100}%`, width: `${((b - a) / duration) * 100}%` }} />
                 ))}
                 <span className="playhead" style={{ left: `${(time / duration) * 100}%` }} />
+                {removed.map((r, k) => (
+                  <span key={`r${k}`} className={`rm rm-${r.why}`} style={{ left: `${(r.a / duration) * 100}%`, width: `max(2px, ${((r.b - r.a) / duration) * 100}%)` }} />
+                ))}
               </div>
+              <div className="rm-legend small">
+                {([["pause", "Pauses"], ["slip", "Slips / retakes"], ["gaze", "No eye contact"], ["filler", "Filler words"], ["manual", "Removed by you"]] as const)
+                  .filter(([k]) => removedSum(k) > 0).map(([k, label]) => (
+                    <span key={k}><i className={`rm-dot rm-${k}`} /> {label} <span className="muted">−{removedSum(k) < 60 ? `${removedSum(k).toFixed(1)} s` : formatTime(removedSum(k))}</span></span>
+                  ))}
+              </div>
+              {demo && oldDur > 0 && (
+                <div className="demo-compare">
+                  <div><span className="muted small">Before</span><strong>{formatTime(oldDur)}</strong></div>
+                  <span className="demo-arrow">→</span>
+                  <div><span className="muted small">After</span><strong className="after">{formatTime(newDur)}</strong></div>
+                  <span className="demo-save">−{Math.round((1 - newDur / oldDur) * 100)} %</span>
+                  <a className="btn small-btn" href={`#/thumbnail/${id}`}>Make the thumbnail →</a>
+                </div>
+              )}
               {fxItems.length > 0 && (
                 <div className="fx-track" title="Your effects – click one to edit it" style={{ height: 6 + 14 * fxLanes.n }}>
                   {fxItems.map((o) => (
