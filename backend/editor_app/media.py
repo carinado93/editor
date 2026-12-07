@@ -14,6 +14,7 @@ import sys
 from pathlib import Path
 from typing import Callable
 
+from . import fsutil
 from .config import PROXY_HEIGHT, TOOLS_DIR
 from .errors import UserError
 
@@ -233,7 +234,7 @@ def make_proxy(src: Path, dst: Path, info: dict, progress: Progress | None = Non
         if not hw:
             raise
         _run_with_progress(args[len(hw):], info["duration"], progress)  # nochmal ohne Grafikkarte
-    tmp.replace(dst)
+    fsutil.replace(tmp, dst)
 
 
 def extract_audio(src: Path, dst: Path, info: dict, progress: Progress | None = None) -> None:
@@ -243,7 +244,7 @@ def extract_audio(src: Path, dst: Path, info: dict, progress: Progress | None = 
     tmp = dst.with_suffix(".tmp.wav")
     _run_with_progress(["-i", str(src), "-map", f"0:{info['audio_index']}", "-vn", "-ac", "1", "-ar", "16000",
                         "-c:a", "pcm_s16le", str(tmp)], info["duration"], progress)
-    tmp.replace(dst)
+    fsutil.replace(tmp, dst)
 
 
 def thumbnail(src: Path, dst: Path, at: float) -> None:

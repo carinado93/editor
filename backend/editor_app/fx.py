@@ -29,6 +29,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
+from . import fsutil
 from .config import ROOT
 from . import textlines  # noqa: F401  (Enter = new line in every effect text)
 
@@ -1755,7 +1756,7 @@ class Segmenter:
         if not p.exists():
             tmp = p.with_suffix(".part")
             urllib.request.urlretrieve(SEG_URL, tmp)
-            tmp.replace(p)
+            fsutil.replace(tmp, p)
         self._seg = vision.ImageSegmenter.create_from_options(vision.ImageSegmenterOptions(
             base_options=BaseOptions(model_asset_path=str(p)), output_confidence_masks=True,
             running_mode=vision.RunningMode.IMAGE))

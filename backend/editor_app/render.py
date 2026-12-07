@@ -14,6 +14,7 @@ from typing import Callable
 
 import numpy as np
 
+from . import fsutil
 from . import media
 from .errors import UserError
 
@@ -78,7 +79,7 @@ def build_audio(src: Path, info: dict, frames: list[tuple[int, int]], fps: Fract
                        "-vn", "-ac", str(CH), "-ar", str(SR), "-f", "s16le", "-c:a", "pcm_s16le", str(tmp)])
         if r.returncode != 0:
             raise UserError("The audio could not be read: " + r.stderr[-300:])
-        tmp.replace(raw)
+        fsutil.replace(tmp, raw)
     data = np.memmap(raw, dtype=np.int16, mode="r")
     total = len(data) // CH
     data = data[: total * CH].reshape(total, CH)
@@ -327,7 +328,7 @@ def render(src: Path, info: dict, segments: list[list[float]], out: Path, work: 
             tmp.unlink(missing_ok=True)
             tmp = out.with_suffix(".speed.mp4")
             new_duration = float(media.probe(tmp)["duration"])
-    tmp.replace(out)
+    fsutil.replace(tmp, out)
     for f in ("ton_schnitt.pcm", "ton_fertig.pcm"):
         try:
             (work / f).unlink()
@@ -484,7 +485,7 @@ def render_clip(src: Path, info: dict, segments: list[list[float]], out: Path, w
                        work, lambda f, m: report(0.05 + 0.95 * (share + (1 - share) * f), m))
         tmp.unlink(missing_ok=True)
         tmp = out.with_suffix(".fx.mp4")
-    tmp.replace(out)
+    fsutil.replace(tmp, out)
     srt = out.with_suffix(".srt")
     srt.write_text(subtitles.srt(groups), encoding="utf-8")
     report(1.0, "Done")

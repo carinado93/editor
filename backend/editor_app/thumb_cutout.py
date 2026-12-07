@@ -24,6 +24,7 @@ import urllib.request
 import numpy as np
 from PIL import Image
 
+from . import fsutil
 from .config import MODELS_DIR
 
 ISNET_URL = "https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-general-use.onnx"
@@ -41,7 +42,7 @@ def _session():
         if not p.exists():
             tmp = p.with_suffix(".part")
             urllib.request.urlretrieve(ISNET_URL, tmp)   # ~170 MB, only the first time
-            tmp.replace(p)
+            fsutil.replace(tmp, p)
         prov = [x for x in ("CUDAExecutionProvider", "CPUExecutionProvider") if x in ort.get_available_providers()]
         _SESSION = ort.InferenceSession(str(p), providers=prov)
     return _SESSION

@@ -12,6 +12,7 @@ import json
 import re
 import time
 
+from . import fsutil
 from . import cuts, meta
 from .errors import UserError
 
@@ -338,9 +339,7 @@ def load(pid: str) -> dict:
 def save(pid: str, data: dict) -> dict:
     with _lock:
         f = _file(pid)
-        tmp = f.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-        tmp.replace(f)
+        fsutil.write_text(f, json.dumps(data, ensure_ascii=False, indent=1))
     return data
 
 

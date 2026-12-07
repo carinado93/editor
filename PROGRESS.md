@@ -444,3 +444,4 @@ All drawn from scratch in Carina's colours/fonts – no CapCut assets (templates
   legend and removed seconds (all modes). In recording mode: big "Before → After −x %" card + "Make the thumbnail →".
 - Tested in a real browser with a sample video (upload → progress → timeline → thumbnail): no name/path leaks,
   0 console messages; ?demo=0 shows everything as before.
+- 7 Dec: Windows 'PermissionError [WinError 5] Zugriff verweigert' on project.json: new `fsutil` – unique temp names, os.replace retried for ~3 s (scanner/OneDrive/indexer holding the file), then direct-write fallback; used for project/cut/clip/studio state and media/render temp files. Tests added.

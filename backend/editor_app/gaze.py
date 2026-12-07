@@ -17,6 +17,7 @@ from typing import Callable
 
 import numpy as np
 
+from . import fsutil
 from .config import MODELS_DIR
 from .errors import UserError
 
@@ -40,7 +41,7 @@ def model_path() -> Path:
         try:
             tmp = p.with_suffix(".tmp")
             urllib.request.urlretrieve(MODEL_URL, tmp)
-            tmp.replace(p)
+            fsutil.replace(tmp, p)
         except Exception as exc:
             raise UserError("The face model for gaze detection could not be loaded. "
                             "Please check your internet (only needed the first time).") from exc

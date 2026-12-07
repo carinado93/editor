@@ -18,6 +18,7 @@ import time
 import uuid
 from pathlib import Path
 
+from . import fsutil
 from .config import MODES, PROJECTS_DIR
 from .errors import UserError
 
@@ -54,9 +55,7 @@ def save(project: dict) -> dict:
     with _lock:
         d = _dir(project["id"])
         d.mkdir(parents=True, exist_ok=True)
-        tmp = d / "project.json.tmp"
-        tmp.write_text(json.dumps(project, ensure_ascii=False, indent=2), encoding="utf-8")
-        tmp.replace(d / "project.json")
+        fsutil.write_text(d / "project.json", json.dumps(project, ensure_ascii=False, indent=2))
     return project
 
 

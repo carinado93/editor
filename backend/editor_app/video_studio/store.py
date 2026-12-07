@@ -96,10 +96,8 @@ def save(sid: str, st: dict) -> dict:
     with _lock:
         d = pdir(sid)
         d.mkdir(parents=True, exist_ok=True)
-        tmp = d / "state.json.tmp"
-        tmp.write_text(json.dumps({k: v for k, v in st.items() if k != "sid"}, ensure_ascii=False, indent=1),
-                       encoding="utf-8")
-        tmp.replace(d / "state.json")
+        from .. import fsutil
+        fsutil.write_text(d / "state.json", json.dumps({k: v for k, v in st.items() if k != "sid"}, ensure_ascii=False, indent=1))
     st["sid"] = sid
     return st
 

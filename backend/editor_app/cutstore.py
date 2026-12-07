@@ -10,6 +10,7 @@ import re
 import threading
 import time
 
+from . import fsutil
 from . import cuts, gaze, noises, projects
 from .fx import TEXT_COLORS as _TEXT_COLORS
 from .errors import UserError
@@ -50,9 +51,7 @@ def _file(pid: str):
 
 def _save(pid: str, cutlist: dict) -> None:
     f = _file(pid)
-    tmp = f.with_suffix(".tmp")
-    tmp.write_text(json.dumps(cutlist, ensure_ascii=False), encoding="utf-8")
-    tmp.replace(f)
+    fsutil.write_text(f, json.dumps(cutlist, ensure_ascii=False))
 
 
 def _apply_overrides(cutlist: dict) -> None:

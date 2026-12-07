@@ -717,7 +717,8 @@ def _build_live(pid, item, keep, fid, cache, out):
         if seg:
             seg.close()
     if tmp.exists():
-        tmp.replace(out)
+        from . import fsutil
+        fsutil.replace(tmp, out)
 
 
 class ClipEffectsBody(BaseModel):
