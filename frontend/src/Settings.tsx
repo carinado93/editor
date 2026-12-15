@@ -1,9 +1,9 @@
 import { setDemo, useDemo } from "./demo";
 import { useEffect, useState } from "react";
-import { api, type ImageGenSettings } from "./api";
+import { api, type ClaudeStatus, type ImageGenSettings } from "./api";
 
 export function Settings() {
-  const [st, setSt] = useState<{ configured: boolean; masked: string; model: string } | null>(null);
+  const [st, setSt] = useState<ClaudeStatus | null>(null);
   const [key, setKey] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -35,7 +35,18 @@ export function Settings() {
       <section className="card settings-card">
         <h3>Claude (best texts)</h3>
         {st?.configured ? (
-          <p className="status ok">✓ Claude is set up ({st.masked}).</p>
+          st.valid === false ? (
+            <div className="banner error small claude-bad">
+              ⚠ {st.code === "billing" ? "This key works, but there is no credit left" : "This key is no longer valid"} ({st.masked}).
+              <br />{st.problem}
+              {st.code !== "billing" && <> Then paste the new key below and press Save.</>}
+            </div>
+          ) : st.valid === null && st.problem ? (
+            <p className="status">Claude key saved ({st.masked}) – it could not be checked right now: {st.problem}{" "}
+              <button className="link" onClick={() => api.claudeSettings(true).then(setSt).catch((e) => setErr(e.message))}>check again</button></p>
+          ) : (
+            <p className="status ok">✓ Claude is set up ({st.masked}){st.valid ? " – checked just now, the key works." : "."}</p>
+          )
         ) : (
           <p className="muted">Not set up yet. One time, about 5 minutes:</p>
         )}

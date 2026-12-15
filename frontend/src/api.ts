@@ -382,6 +382,8 @@ export interface Gm1Row {
   id: string; t0: number; t1: number; spoken: string; type: string; variant: string; effect: string; text: string; why: string;
   status: "proposed" | "accepted" | "deleted"; alts: { type: string; variant: string; why: string; label: string }[];
 }
+/** valid: true = checked and works, false = expired / deleted / no credit (see code + problem), null = not checked (e.g. no internet). */
+export interface ClaudeStatus { configured: boolean; masked: string; model: string; valid: boolean | null; code: string; problem: string }
 export interface Gm1Project {
   sid: string;
   video: { file: string; name: string; info: { width: number; height: number; duration: number; fps: number } } | null;
@@ -428,10 +430,10 @@ const json = (body: unknown): RequestInit => ({
 
 export const api = {
   system: () => call<SystemInfo>("/api/system"),
-  claudeSettings: () => call<{ configured: boolean; masked: string; model: string }>("/api/einstellungen/claude"),
+  claudeSettings: (force = false) => call<ClaudeStatus>(`/api/einstellungen/claude${force ? "?force=1" : ""}`),
   claudeSaveKey: (key: string) =>
-    call<{ configured: boolean; masked: string; model: string }>("/api/einstellungen/claude", { ...json({ key }), method: "PUT" }),
-  claudeDeleteKey: () => call<{ configured: boolean; masked: string; model: string }>("/api/einstellungen/claude", { method: "DELETE" }),
+    call<ClaudeStatus>("/api/einstellungen/claude", { ...json({ key }), method: "PUT" }),
+  claudeDeleteKey: () => call<ClaudeStatus>("/api/einstellungen/claude", { method: "DELETE" }),
   claudeChat: (messages: { role: string; content: string }[], language: string) =>
     call<{ text: string }>("/api/claude/chat", json({ messages, language })),
   reelTextsClaude: (id: string, idea: string, language: string) =>

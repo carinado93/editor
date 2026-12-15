@@ -11,6 +11,9 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
+import time
+import traceback
 from pathlib import Path
 
 from .config import ROOT
@@ -58,6 +61,7 @@ def save_key(key: str) -> None:
     lines.append(f"{KEY_NAME}={key}")
     ENV_FILE.write_text("\n".join(lines) + "\n", encoding="utf-8")
     os.environ[KEY_NAME] = key
+    _remember(True)
 
 
 def delete_key() -> None:
@@ -78,62 +82,139 @@ def _client(key: str | None = None):
 
     k = key or load_key()
     if not k:
-        raise UserError("Claude still needs your key. Please enter it under \"Settings\" at the top.")
+        raise ClaudeError("no_key", "Claude still needs your key. Please enter it under \"Settings\" at the top.")
     return anthropic.Anthropic(api_key=k, timeout=180, max_retries=2)
 
 
-def _explain(exc: Exception) -> UserError:
+class ClaudeError(UserError):
+    """A problem with Claude, already in plain words for Carina. `code` says which kind, so every screen can react
+    the same way: no_key, auth, permission, billing, rate, overloaded, timeout, network, model, bad_request, server,
+    refusal, unreadable, other."""
+
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+
+
+MSG_AUTH = ("Your Claude key is no longer valid (expired or deleted). Create a new key on console.anthropic.com "
+            "and paste it in Settings.")
+MSG_BILLING = ("Your Claude credit is used up. Please top up on console.anthropic.com → Billing (e.g. $10). "
+               "The key itself is fine.")
+CHECK_SECONDS = 300          # how long a key check is trusted before Settings asks Claude again
+_health: dict = {}           # {"key": …, "valid": True/False/None, "code": …, "problem": …, "at": time}
+
+
+def _remember(valid: bool | None, code: str = "", problem: str = "") -> None:
+    _health.clear()
+    _health.update(key=load_key(), valid=valid, code=code, problem=problem, at=time.time())
+
+
+def _explain(exc: Exception) -> ClaudeError:
+    """One place that turns every failure of a Claude call into a clear sentence (used by all features)."""
     import anthropic
 
+    if isinstance(exc, ClaudeError):
+        return exc
+    msg = str(getattr(exc, "message", "") or exc)
+    low = msg.lower()
+    status = getattr(exc, "status_code", None)
+    body = getattr(exc, "body", None)
+    kind = ""
+    if isinstance(body, dict):
+        kind = str((body.get("error") or {}).get("type", "") if isinstance(body.get("error"), dict) else body.get("type", ""))
+    billing = (status == 402 or kind == "billing_error" or "credit balance" in low or "credit" in low and "low" in low
+               or "billing" in low or isinstance(exc, getattr(anthropic, "EnforcedSpendLimitReachedError", ())))
+    if billing and not isinstance(exc, anthropic.AuthenticationError):
+        return ClaudeError("billing", MSG_BILLING)
     if isinstance(exc, anthropic.AuthenticationError):
-        return UserError("The Claude key is not valid (any more). Please enter it again under \"Settings\".")
+        return ClaudeError("auth", MSG_AUTH)
     if isinstance(exc, anthropic.PermissionDeniedError):
-        return UserError("The key is not allowed to do this. Please check on console.anthropic.com.")
+        return ClaudeError("permission", "This Claude key is not allowed to do this (" + msg[:160] + "). Please check the "
+                           "key on console.anthropic.com or create a new one.")
     if isinstance(exc, anthropic.RateLimitError):
-        return UserError("Claude is busy right now. Please try again in a minute.")
+        return ClaudeError("rate", "Claude is busy right now (too many requests). Please try again in a minute.")
+    if isinstance(exc, anthropic.NotFoundError):
+        return ClaudeError("model", f"Claude does not know the model \"{MODEL}\" for this key ({msg[:120]}).")
     if isinstance(exc, anthropic.BadRequestError):
-        msg = str(getattr(exc, "message", exc))
-        if "credit" in msg.lower() or "balance" in msg.lower():
-            return UserError("Your Claude credit is used up. Please top up on console.anthropic.com → Billing "
-                             "(e.g. $10).")
-        return UserError("Claude could not handle the request: " + msg[:200])
+        return ClaudeError("bad_request", "Claude could not handle the request: " + msg[:200])
+    if isinstance(exc, anthropic.APITimeoutError):
+        return ClaudeError("timeout", "Claude took too long to answer. Please try again.")
     if isinstance(exc, anthropic.APIConnectionError):
-        return UserError("No connection to Claude. Please check your internet.")
+        return ClaudeError("network", "No connection to Claude. Please check your internet.")
     if isinstance(exc, anthropic.APIStatusError):
-        return UserError(f"Claude reported an error ({exc.status_code}). Please try again.")
-    return UserError("Claude did not answer: " + str(exc)[:200])
+        if status == 529 or "overloaded" in low:
+            return ClaudeError("overloaded", "Claude is overloaded right now. Please try again in a minute.")
+        return ClaudeError("server", f"Claude reported an error ({status}). Please try again.")
+    return ClaudeError("other", "Claude did not answer: " + msg[:200])
 
 
-def _check(key: str) -> None:
+def _fail(exc: Exception) -> ClaudeError:
+    """Explain + write the full error to the server console + remember what it says about the key."""
+    err = _explain(exc)
+    if not isinstance(exc, ClaudeError):
+        print(f"[claude] call failed ({err.code}): {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+        traceback.print_exception(type(exc), exc, exc.__traceback__, file=sys.stderr)
+    if err.code in ("auth", "permission", "billing"):
+        _remember(False, err.code, str(err))
+    return err
+
+
+def _check(key: str, quick: bool = False) -> None:
     """Schlüssel mit einer winzigen Anfrage prüfen (kostet weniger als 0,001 $)."""
     try:
-        _client(key).messages.create(model=MODEL, max_tokens=16, messages=[{"role": "user", "content": "Hi"}],
+        client = _client(key)
+        if quick:                                   # opening Settings must never hang
+            client = client.with_options(timeout=20, max_retries=0)
+        client.messages.create(model=MODEL, max_tokens=16, messages=[{"role": "user", "content": "Hi"}],
                                      output_config={"effort": "low"})
     except Exception as exc:  # noqa: BLE001
         raise _explain(exc) from exc
 
 
-def _create(**kwargs):
+def status(force: bool = False) -> dict:
+    """For Settings and every screen that offers Claude: is a key saved, and does it still work? The check is one
+    tiny request, at most every few minutes; a failed real call (expired key, no credit) is remembered at once."""
+    key = load_key()
+    out = {"configured": bool(key), "masked": masked(), "model": MODEL, "valid": None, "code": "", "problem": ""}
+    if not key:
+        return out
+    fresh = _health.get("key") == key and time.time() - _health.get("at", 0) < CHECK_SECONDS
+    if force or not fresh:
+        try:
+            _check(key, quick=True)
+            _remember(True)
+        except ClaudeError as err:
+            if err.code in ("auth", "permission", "billing"):
+                _remember(False, err.code, str(err))
+            else:                                   # no internet, busy …: this says nothing about the key
+                _remember(None, err.code, str(err))
+    out.update(valid=_health.get("valid"), code=_health.get("code", ""), problem=_health.get("problem", ""))
+    return out
+
+
+def _create(timeout: float | None = None, **kwargs):
     """Anfrage mit automatischem Ausweichen auf ein anderes Modell, falls Claude ablehnt."""
     import anthropic
 
     client = _client()
+    if timeout:
+        client = client.with_options(timeout=timeout)
     try:
-        return client.beta.messages.create(betas=["server-side-fallback-2026-07-01"], fallbacks="default", **kwargs)
-    except anthropic.BadRequestError as exc:
-        if "fallback" in str(exc).lower():  # Ausweich-Funktion nicht verfügbar → normal anfragen
-            try:
-                return client.messages.create(**kwargs)
-            except Exception as exc2:  # noqa: BLE001
-                raise _explain(exc2) from exc2
-        raise _explain(exc) from exc
+        try:
+            resp = client.beta.messages.create(betas=["server-side-fallback-2026-07-01"], fallbacks="default", **kwargs)
+        except anthropic.BadRequestError as exc:
+            if "fallback" not in str(exc).lower():
+                raise
+            resp = client.messages.create(**kwargs)  # Ausweich-Funktion nicht verfügbar → normal anfragen
     except Exception as exc:  # noqa: BLE001
-        raise _explain(exc) from exc
+        raise _fail(exc) from exc
+    _remember(True)
+    return resp
 
 
 def _text(resp) -> str:
     if getattr(resp, "stop_reason", "") == "refusal":
-        raise UserError("Claude declined this request. Please phrase the idea a bit differently.")
+        raise ClaudeError("refusal", "Claude declined this request. Please phrase the idea a bit differently.")
     return "".join(b.text for b in resp.content if getattr(b, "type", "") == "text").strip()
 
 
@@ -152,9 +233,26 @@ def ask_json(prompt: str, schema: dict, system: str = "", effort: str = "medium"
         return json.loads(text)
     except json.JSONDecodeError:
         m = re.search(r"\{.*\}", text, re.S)
-        if m:
-            return json.loads(m.group(0))
-        raise UserError("Claude did not give a suitable answer. Please try again.")
+        try:
+            if m:
+                return json.loads(m.group(0))
+        except json.JSONDecodeError:
+            pass
+        cut = getattr(resp, "stop_reason", "") == "max_tokens"
+        print(f"[claude] answer could not be read (stop_reason={getattr(resp, 'stop_reason', '')}): {text[:2000]}",
+              file=sys.stderr, flush=True)
+        raise ClaudeError("unreadable", "Claude's answer was cut off before it was finished. Please try again." if cut
+                          else "Claude's answer could not be read. Please try again.")
+
+
+def ask_raw(prompt: str, schema: dict, system: str = "", effort: str = "medium", timeout: float | None = None) -> dict:
+    """Like ask_json, but returns the raw text and how the answer ended, so the caller can rescue a cut-off answer:
+    {"text", "stop_reason", "model"}."""
+    resp = _create(timeout=timeout, model=MODEL, max_tokens=16000,
+                   system=system or "You answer only in the requested JSON.",
+                   messages=[{"role": "user", "content": prompt}],
+                   output_config={"effort": effort, "format": {"type": "json_schema", "schema": schema}})
+    return {"text": _text(resp), "stop_reason": getattr(resp, "stop_reason", ""), "model": getattr(resp, "model", MODEL)}
 
 
 def chat(messages: list[dict], system: str) -> str:

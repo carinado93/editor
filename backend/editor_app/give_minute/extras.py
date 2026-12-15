@@ -132,8 +132,8 @@ Her spoken text:
 {transcript}""")
             source = "claude"
         except Exception as exc:  # noqa: BLE001
-            warnings.append("These texts come from simple templates, not from Claude"
-                            + (" (no Claude key is saved)." if str(exc) == "no key" else f" ({str(exc)[:100]})."))
+            warnings.append("These texts come from simple templates, not from Claude: "
+                            + ("no Claude key is saved." if str(exc) == "no key" else str(exc)[:220]))
             data = None
     else:
         warnings.append("These texts come from simple templates, not from Claude.")

@@ -105,7 +105,7 @@ def view(sid: str) -> dict:
     if plan:
         dur = st["video"]["info"]["duration"] if st.get("video") else 60.0
         out["plan"] = {"rows": planner.table(plan["rows"]), "source": plan["source"], "notes": plan.get("notes", []),
-                       "topic": plan.get("topic", ""), "checks": planner.check(plan["rows"], dur, [h for h in planner.history() if h.get("sid") != sid]),
+                       "topic": plan.get("topic", ""), "llm": plan.get("llm"), "checks": planner.check(plan["rows"], dur, [h for h in planner.history() if h.get("sid") != sid]),
                        "menu": menu()}
     else:
         out["plan"] = None

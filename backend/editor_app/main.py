@@ -2375,10 +2375,10 @@ class ChatBody(BaseModel):
 
 
 @app.get("/api/einstellungen/claude")
-def claude_settings():
+def claude_settings(force: int = 0):
     from . import claude
 
-    return {"configured": claude.available(), "masked": claude.masked(), "model": claude.MODEL}
+    return claude.status(force=bool(force))          # also checks (at most every few minutes) that the key still works
 
 
 @app.put("/api/einstellungen/claude")
@@ -2386,7 +2386,7 @@ def claude_save_key(body: KeyBody):
     from . import claude
 
     claude.save_key(body.key)
-    return {"configured": True, "masked": claude.masked(), "model": claude.MODEL}
+    return claude.status()
 
 
 @app.delete("/api/einstellungen/claude")
@@ -2394,7 +2394,7 @@ def claude_delete_key():
     from . import claude
 
     claude.delete_key()
-    return {"configured": False, "masked": "", "model": claude.MODEL}
+    return claude.status()
 
 
 @app.post("/api/claude/chat")

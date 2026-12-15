@@ -117,7 +117,7 @@ def _pop(ws, t1, anchor, em=(), size=135, t0=None, **params) -> dict:
     for i, w in enumerate(ws):
         if i in em:
             last = i == len(ws) - 1
-            words.append(_wd(w, color="lilac", size=size, **({"font": "ital", "size": int(size * 1.45)} if last and anchor != "low" else {})))
+            words.append(_wd(w, color="lilac", **({"font": "ital", "size": int(size * 1.45)} if last and anchor != "low" else {"size": size})))
         else:
             words.append(_wd(w, size=size))
     return _item("wordpop", ws[0]["s"] if t0 is None else t0, t1, anchor=anchor, words=words, **params)

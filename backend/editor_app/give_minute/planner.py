@@ -14,7 +14,9 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 import time
+import traceback
 from pathlib import Path
 
 from .. import fsutil
@@ -556,7 +558,7 @@ word / smash word / lilac word), why = one short English sentence for Carina, an
 2–3 alternative ideas in alts (others: empty list). Answer only in the JSON format."""
 
 
-def parse_llm(data: dict, words: list[dict], start: int) -> list[dict]:
+def parse_llm(data: dict, words: list[dict], start: int, close: bool = True) -> list[dict]:
     """Make Claude's answer safe: valid types, spans inside the text, no overlaps, gaps filled with word pops."""
     rows: list[dict] = []
     pos = start
@@ -581,7 +583,7 @@ def parse_llm(data: dict, words: list[dict], start: int) -> list[dict]:
                 and x["type"] not in ("timer", "punch")][:3]
         rows.append(_row(words, a, b, it["type"], var, str(it.get("why", ""))[:200], alts, em))
         pos = b + 1
-    if pos < len(words):
+    if pos < len(words) and close:
         rows.append(_row(words, pos, len(words) - 1, "giant_behind", "full", "Closing sentence (filled in automatically)"))
     # rows that would be visible for less than 1.2 s join the row before
     out: list[dict] = []
@@ -595,34 +597,176 @@ def parse_llm(data: dict, words: list[dict], start: int) -> list[dict]:
     return out
 
 
+RETRY_WAIT = 2.0                     # seconds before the one retry
+NO_RETRY = {"no_key", "auth", "permission", "billing", "model", "bad_request", "refusal"}   # asking again cannot help
+
+
+def read_answer(ans) -> tuple[dict | None, bool]:
+    """Claude's answer → ({"rows": […]}, cut_off). Accepts the parsed dict, the raw text, or ask_raw's
+    {"text", "stop_reason"}. Repairs what can be repaired: code fences, text around the JSON, and an answer that
+    was cut off in the middle (every complete row before the cut is kept)."""
+    cut = False
+    if isinstance(ans, dict) and isinstance(ans.get("rows"), list):
+        return ans, False
+    if isinstance(ans, dict) and "text" in ans:
+        cut = ans.get("stop_reason") == "max_tokens"
+        ans = ans.get("text")
+    if not isinstance(ans, str) or not ans.strip():
+        return None, cut
+    text = re.sub(r"^```(?:json)?\s*|\s*```$", "", ans.strip())
+    for cand in (text, (re.search(r"\{.*\}", text, re.S) or [None])[0]):
+        if not cand:
+            continue
+        try:
+            data = json.loads(cand)
+        except ValueError:
+            continue
+        if isinstance(data, list):
+            data = {"rows": data}
+        if isinstance(data, dict) and isinstance(data.get("rows"), list):
+            return data, cut
+    # cut off or broken somewhere: collect every complete {...} object of the rows list
+    i = text.find("[", max(0, text.find('"rows"')))
+    rows, depth, start, in_str, esc = [], 0, None, False, False
+    for k in range(max(0, i), len(text)):
+        ch = text[k]
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch == "{":
+            if depth == 0:
+                start = k
+            depth += 1
+        elif ch == "}" and depth:
+            depth -= 1
+            if depth == 0 and start is not None:
+                try:
+                    obj = json.loads(text[start:k + 1])
+                    if isinstance(obj, dict) and "w0" in obj:
+                        rows.append(obj)
+                except ValueError:
+                    pass
+                start = None
+    return ({"rows": rows}, True) if rows else (None, cut)
+
+
+def _fill_tail(rows: list[dict], words: list[dict], duration: float, hist, fb) -> int:
+    """Rows that Claude did not deliver (cut-off answer, unusable rows at the end) come from the built-in rules –
+    row by row, instead of throwing Claude's whole plan away. Returns how many rows were added."""
+    pos = rows[-1]["w1"] + 1 if rows else 0
+    if pos >= len(words):
+        return 0
+    extra = [r for r in plan_rules(words, duration, hist, fb)["rows"] if r["type"] != "hook" and r["w0"] >= pos]
+    n = 0
+    for r in extra:
+        if r["w0"] > pos:
+            rows.append(_row(words, pos, r["w0"] - 1, "wordpop", "left_right", "Word pops (filled in automatically)"))
+            n += 1
+        r = {**r, "why": r["why"] + " (built-in rule – Claude's answer ended before this row)"}
+        r.pop("items", None)
+        rows.append(r)
+        pos = r["w1"] + 1
+        n += 1
+    if pos < len(words):
+        rows.append(_row(words, pos, len(words) - 1, "giant_behind", "full", "Closing sentence (filled in automatically)"))
+        n += 1
+    return n
+
+
+def _ask_claude(words, duration, hook, hist, fb, ask) -> tuple[list[dict] | None, dict]:
+    """Ask Claude (once more if the first try fails in a way that can pass). Returns (rows or None, what happened).
+    Every failure is printed in full on the server console and gets a plain reason for the banner."""
+    from .. import claude
+    info = {"asked": True, "ok": False, "code": "", "reason": "", "attempts": 0, "filled": 0, "model": claude.MODEL}
+    if ask is None:
+        if not claude.available():
+            info.update(asked=False, code="no_key", reason="No Claude key is saved on this PC. You can add one under Settings.")
+            return None, info
+        call = lambda prompt, n: claude.ask_raw(prompt, SCHEMA, "You answer only in the requested JSON.",  # noqa: E731
+                                                "medium" if n == 1 else "low", timeout=300)
+    else:
+        call = lambda prompt, n: ask(prompt)  # noqa: E731
+    prompt = build_prompt(words, hook, hist, fb)
+    start = hook["end"] + 1 if hook else 0
+    for n in (1, 2):
+        info["attempts"] = n
+        if n == 2:
+            time.sleep(RETRY_WAIT)
+        try:
+            ans = call(prompt, n)
+        except claude.ClaudeError as exc:
+            info.update(code=exc.code, reason=str(exc) if exc.code in ("auth", "billing", "no_key", "network", "timeout", "rate", "overloaded")
+                        else f"Claude answered with an error: {exc}")
+            print(f"[give-minute] Claude plan, try {n}: {exc.code}: {exc}", file=sys.stderr, flush=True)
+            if exc.code in NO_RETRY:
+                break
+            continue
+        except Exception as exc:  # noqa: BLE001 – planning must always work
+            info.update(code="other", reason=f"Claude could not be asked ({type(exc).__name__}: {str(exc)[:160]})")
+            print(f"[give-minute] Claude plan, try {n} failed:", file=sys.stderr, flush=True)
+            traceback.print_exc()
+            continue
+        data, cut = read_answer(ans)
+        if data is None:
+            info.update(code="unreadable", reason="Claude's answer was cut off before the first row was finished." if cut
+                        else "Claude's answer could not be read (it was not in the agreed format).")
+            raw = ans.get("text") if isinstance(ans, dict) else ans
+            print(f"[give-minute] Claude plan, try {n}: unreadable answer: {str(raw)[:3000]}", file=sys.stderr, flush=True)
+            continue
+        rows = parse_llm(data, words, start, close=not cut)
+        auto = sum(1 for r in rows if "filled in automatically" in r["why"])
+        if cut:
+            auto += _fill_tail(rows, words, duration, hist, fb)
+        real = len(rows) - auto
+        if real >= 4 and real >= len(rows) * 0.5:
+            info.update(ok=True, code="cut" if cut else "", filled=auto,
+                        reason="Claude's answer was cut off before the end." if cut else "")
+            return rows, info
+        info.update(code="too_few", reason=f"Claude's answer had only {real} usable row{'s' if real != 1 else ''} "
+                    f"for {len(words) - start} words.")
+        print(f"[give-minute] Claude plan, try {n}: {info['reason']} Answer: {json.dumps(data)[:3000]}", file=sys.stderr, flush=True)
+    return None, info
+
+
 def plan(words: list[dict], duration: float, use_llm: bool = True, ask=None, sid: str = "") -> dict:
-    """The plan for a new video. Claude when available, otherwise (or on any failure) the rules – and it says so."""
+    """The plan for a new video. Claude when available; if Claude fails, the built-in rules – and the plan says
+    exactly why (`llm`: asked, ok, code, reason, attempts, filled)."""
     fb = feedback()
     words = correct(words, fb)
     hist = [h for h in history() if h.get("sid") != sid]      # "new compared with the last video" – not with itself
     hook = builders.find_hook(words)
-    reason = ""
+    llm = {"asked": False, "ok": False, "code": "off", "reason": "", "attempts": 0, "filled": 0}
     if use_llm:
-        try:
-            if ask is None:
-                from .. import claude
-                if not claude.available():
-                    raise RuntimeError("no key")
-                ask = lambda prompt: claude.ask_json(prompt, SCHEMA, "You answer only in the requested JSON.", "medium")  # noqa: E731
-            data = ask(build_prompt(words, hook, hist, fb))
-            start = hook["end"] + 1 if hook else 0
-            rows = parse_llm(data, words, start)
-            if len(rows) >= 4:
+        rows, llm = _ask_claude(words, duration, hook, hist, fb, ask)
+        if rows:
+            try:
                 if hook:
                     rows.insert(0, _row(words, 0, hook["end"], "hook", "", "Hook → always the fixed hook template"))
                 _punches(rows, words)
                 rows = finish(rows, words, duration, hook, learned(fb)["extra_hold"])
-                return {"rows": rows, "source": "claude", "notes": [], "topic": _topic(rows, words, hook),
-                        "hook_end": round(words[hook["end"]]["e"], 2) if hook else None}
-            reason = "Claude's answer could not be used"
-        except Exception as exc:  # noqa: BLE001 – planning must always work
-            reason = "no Claude key is saved" if str(exc) == "no key" else f"Claude was not reachable ({str(exc)[:120]})"
+            except Exception as exc:  # noqa: BLE001 – a row the builders cannot draw must not stop the planning
+                print("[give-minute] Claude's plan could not be built:", file=sys.stderr, flush=True)
+                traceback.print_exc()
+                llm.update(ok=False, code="build", reason=f"Claude's plan could not be turned into pictures "
+                           f"({type(exc).__name__}: {str(exc)[:120]})")
+                rows = None
+        if rows:
+            notes = []
+            if llm["filled"]:
+                notes.append((llm["reason"] + " " if llm["reason"] else "") + f"{llm['filled']} row"
+                             f"{'s were' if llm['filled'] != 1 else ' was'} filled in by the built-in rules – please check "
+                             + ("them." if llm["filled"] != 1 else "it."))
+            return {"rows": rows, "source": "claude", "notes": notes, "topic": _topic(rows, words, hook),
+                    "hook_end": round(words[hook["end"]]["e"], 2) if hook else None, "llm": llm}
     p = plan_rules(words, duration, hist, fb)
+    p["llm"] = llm
     p["notes"].insert(0, "This plan was made by the built-in rules, not by Claude"
-                      + (f" ({reason})." if reason else ".") + " It is simpler – please check every row.")
+                      + (f" ({llm['reason']})" if llm["reason"] else "") + ". It is simpler – please check every row.")
     return p

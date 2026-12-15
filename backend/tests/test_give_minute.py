@@ -232,11 +232,158 @@ def test_rules_pick_the_matching_picture():
     assert planner.kind(by["saying is"]) == "cutaway/split"               # two sides
 
 
-def test_without_a_claude_key_the_rules_are_used_and_the_plan_says_so(data):
+def test_without_a_claude_key_the_rules_are_used_and_the_plan_says_so(data, monkeypatch):
+    from editor_app import claude
+    monkeypatch.setattr(claude, "available", lambda: False)
+    monkeypatch.setattr(planner, "RETRY_WAIT", 0)
     p = planner.plan(ex_words(), 57.2)
-    assert p["source"] == "rules" and "not by Claude" in p["notes"][0] and "no Claude key" in p["notes"][0]
-    p = planner.plan(ex_words(), 57.2, ask=lambda prompt: (_ for _ in ()).throw(RuntimeError("offline")))
-    assert p["source"] == "rules" and "offline" in p["notes"][0]
+    assert p["source"] == "rules" and "not by Claude" in p["notes"][0] and "No Claude key" in p["notes"][0]
+    assert p["llm"] == {**p["llm"], "asked": False, "ok": False, "code": "no_key", "attempts": 0}
+    calls = []
+    p = planner.plan(ex_words(), 57.2, ask=lambda prompt: calls.append(1) or (_ for _ in ()).throw(RuntimeError("offline")))
+    assert p["source"] == "rules" and "offline" in p["notes"][0] and len(calls) == 2      # one retry, then the rules
+    assert p["llm"]["code"] == "other" and "RuntimeError" in p["llm"]["reason"]
+
+
+# ---------------------------------------------------------------- every way Claude can fail, with a fake Claude
+
+def good_rows(n_words, start=14, cut_at=None):
+    rows, a = [], start
+    kinds = ["wordpop", "smash", "typewriter_low", "stamp", "scribble", "checklist"]
+    while a < (cut_at or n_words):
+        b = min(a + 7, n_words - 1)
+        rows.append({"w0": a, "w1": b, "type": kinds[len(rows) % len(kinds)], "variant": "", "emphasis": [b],
+                     "why": "Because of \"this\" {word}", "alts": [{"type": "smash", "variant": "", "why": "louder"}]})
+        a = b + 1
+    return rows
+
+
+def api_error(cls_name, status, kind, message):
+    import anthropic
+    import httpx2
+    resp = httpx2.Response(status, request=httpx2.Request("POST", "https://api.anthropic.com/v1/messages"),
+                           json={"type": "error", "error": {"type": kind, "message": message}})
+    return getattr(anthropic, cls_name)(message, response=resp, body=resp.json())
+
+
+class FakeClaude:
+    """Stands in for the Anthropic client: every call takes the next prepared answer (an error or a message)."""
+
+    def __init__(self, monkeypatch, *answers):
+        from types import SimpleNamespace as NS
+        from editor_app import claude
+        self.answers, self.calls = list(answers), []
+        me = self
+
+        def create(**kw):
+            me.calls.append(kw)
+            a = me.answers.pop(0) if len(me.answers) > 1 else me.answers[0]
+            if isinstance(a, Exception):
+                raise a
+            text, stop = a if isinstance(a, tuple) else (a, "end_turn")
+            return NS(stop_reason=stop, model="claude-opus-5-5", content=[NS(type="text", text=text)])
+        msgs = NS(create=create)
+        client = NS(messages=msgs, beta=NS(messages=msgs))
+        client.with_options = lambda **kw: client
+        monkeypatch.setattr(claude, "_client", lambda key=None: client)
+        monkeypatch.setattr(claude, "available", lambda: True)
+        monkeypatch.setattr(claude, "load_key", lambda: "sk-ant-test")
+        monkeypatch.setattr(planner, "RETRY_WAIT", 0)
+        claude._health.clear()
+
+
+def test_expired_key_is_said_plainly_and_not_retried(data, monkeypatch, capsys):
+    from editor_app import claude
+    fake = FakeClaude(monkeypatch, api_error("AuthenticationError", 401, "authentication_error", "invalid x-api-key"))
+    p = planner.plan(ex_words(), 57.2)
+    assert p["source"] == "rules" and len(fake.calls) == 1                     # a dead key is not asked twice
+    assert p["llm"]["code"] == "auth" and p["llm"]["asked"] and not p["llm"]["ok"]
+    assert p["llm"]["reason"] == claude.MSG_AUTH and "no longer valid" in p["notes"][0] and "Settings" in p["notes"][0]
+    assert "AuthenticationError" in capsys.readouterr().err                    # full error on the server console
+    assert claude._health["valid"] is False                                    # Settings knows at once, without a new check
+
+
+def test_no_credit_is_a_different_message_than_an_expired_key(data, monkeypatch):
+    from editor_app import claude
+    fake = FakeClaude(monkeypatch, api_error("BadRequestError", 400, "invalid_request_error",
+                                             "Your credit balance is too low to access the Anthropic API."))
+    p = planner.plan(ex_words(), 57.2)
+    assert p["llm"]["code"] == "billing" and p["llm"]["reason"] == claude.MSG_BILLING and len(fake.calls) == 1
+    assert "credit" in p["llm"]["reason"] and "no longer valid" not in p["llm"]["reason"]
+    FakeClaude(monkeypatch, api_error("APIStatusError", 402, "billing_error", "payment required"))
+    assert planner.plan(ex_words(), 57.2)["llm"]["code"] == "billing"
+
+
+def test_network_trouble_is_retried_once_and_then_named(data, monkeypatch):
+    import anthropic
+    import httpx2
+    req = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
+    ws = ex_words()
+    fake = FakeClaude(monkeypatch, anthropic.APIConnectionError(request=req), json.dumps({"rows": good_rows(len(ws))}))
+    p = planner.plan(ws, 57.2)
+    assert p["source"] == "claude" and p["llm"]["attempts"] == 2 and p["llm"]["ok"]     # second try worked
+    assert fake.calls[0]["output_config"]["effort"] == "medium" and fake.calls[1]["output_config"]["effort"] == "low"
+    fake = FakeClaude(monkeypatch, anthropic.APITimeoutError(req))
+    p = planner.plan(ws, 57.2)
+    assert p["source"] == "rules" and p["llm"]["code"] == "timeout" and "too long" in p["llm"]["reason"] and len(fake.calls) == 2
+    fake = FakeClaude(monkeypatch, anthropic.APIConnectionError(request=req))
+    p = planner.plan(ws, 57.2)
+    assert p["llm"]["code"] == "network" and "internet" in p["llm"]["reason"]
+    FakeClaude(monkeypatch, api_error("APIStatusError", 529, "overloaded_error", "Overloaded"))
+    assert planner.plan(ws, 57.2)["llm"]["code"] == "overloaded"
+    FakeClaude(monkeypatch, api_error("NotFoundError", 404, "not_found_error", "model: claude-opus-5-5"))
+    p = planner.plan(ws, 57.2)
+    assert p["llm"]["code"] == "model" and "Claude answered with an error" in p["llm"]["reason"]
+
+
+def test_refusal_and_unreadable_answers(data, monkeypatch, capsys):
+    ws = ex_words()
+    fake = FakeClaude(monkeypatch, ("", "refusal"))
+    p = planner.plan(ws, 57.2)
+    assert p["source"] == "rules" and p["llm"]["code"] == "refusal" and len(fake.calls) == 1
+    fake = FakeClaude(monkeypatch, "Sorry, here is my plan: first a word pop, then …")
+    p = planner.plan(ws, 57.2)
+    assert p["source"] == "rules" and p["llm"]["code"] == "unreadable" and len(fake.calls) == 2
+    assert "could not be read" in p["notes"][0] and "Sorry, here is my plan" in capsys.readouterr().err
+    FakeClaude(monkeypatch, json.dumps({"rows": good_rows(len(ws))[:2]}))
+    p = planner.plan(ws, 57.2)
+    assert p["source"] == "rules" and p["llm"]["code"] == "too_few" and "usable row" in p["llm"]["reason"]
+
+
+def test_answers_that_can_be_repaired_are_used(data, monkeypatch):
+    ws = ex_words()
+    full = json.dumps({"rows": good_rows(len(ws))})
+    FakeClaude(monkeypatch, "Here is the plan:\n```json\n" + full + "\n```\nHope it helps!")
+    p = planner.plan(ws, 57.2)
+    assert p["source"] == "claude" and p["llm"]["ok"] and p["llm"]["attempts"] == 1 and p["notes"] == []
+    # cut off in the middle of a row (max_tokens): the complete rows stay Claude's, the rest comes from the rules
+    cut = full[: full.index('{"w0": 110')] + '{"w0": 110, "w1": 117, "type": "sma'
+    FakeClaude(monkeypatch, (cut, "max_tokens"))
+    p = planner.plan(ws, 57.2)
+    rows = p["rows"]
+    assert p["source"] == "claude" and p["llm"]["code"] == "cut" and p["llm"]["filled"] >= 1 and p["llm"]["attempts"] == 1
+    assert "cut off" in p["notes"][0] and "built-in rules" in p["notes"][0]
+    assert all(a["w1"] + 1 == b["w0"] for a, b in zip(rows, rows[1:])) and rows[-1]["w1"] == len(ws) - 1
+    assert any("built-in rule" in r["why"] for r in rows if r["w0"] >= 110) and not any("built-in rule" in r["why"] for r in rows if r["w1"] < 110)
+    data2, was_cut = planner.read_answer({"text": cut, "stop_reason": "max_tokens"})
+    assert was_cut and [r["w0"] for r in data2["rows"]] == [r["w0"] for r in good_rows(len(ws)) if r["w0"] < 110]
+    assert planner.read_answer("[]") == ({"rows": []}, False) and planner.read_answer("") == (None, False)
+
+
+def test_the_prompt_fits_and_the_schema_is_strict(data):
+    ws = ex_words()
+    prompt = planner.build_prompt(ws, builders.find_hook(ws), [], planner.feedback())
+    assert 4000 < len(prompt) < 60000                 # two approved plans + rules + words: far below any limit
+    def strict(node):
+        if isinstance(node, dict):
+            if node.get("type") == "object":
+                assert node.get("additionalProperties") is False and set(node["required"]) == set(node["properties"])
+            for v in node.values():
+                strict(v)
+        elif isinstance(node, list):
+            for v in node:
+                strict(v)
+    strict(planner.SCHEMA)
 
 
 def test_claude_answer_is_used_and_made_safe(data):
@@ -254,7 +401,8 @@ def test_claude_answer_is_used_and_made_safe(data):
         return {"rows": rows}
     p = planner.plan(ws, 57.2, ask=ask)
     rows = p["rows"]
-    assert p["source"] == "claude" and p["notes"] == [] and rows[0]["type"] == "hook"
+    assert p["source"] == "claude" and rows[0]["type"] == "hook" and p["llm"]["ok"] and p["llm"]["filled"] == 1
+    assert "1 row was filled in by the built-in rules" in p["notes"][0]
     assert "[14]you" in seen["p"] and "Approved example: Starting over" in seen["p"] and "Approved example: Anxiety" in seen["p"]
     assert all(a["w1"] + 1 == b["w0"] for a, b in zip(rows, rows[1:])) and rows[-1]["w1"] == len(ws) - 1
     assert all(r["type"] in effects.TYPES or r["type"] == "hook" for r in rows)
@@ -640,3 +788,19 @@ def test_api_routes(data, monkeypatch):
     assert c.get(f"/api/projects/{pid}/gm1/file/state.json").status_code >= 400
     assert c.get("/api/projects/20261215-120000-nope00/gm1").status_code >= 400
     assert c.get("/api/gm1").status_code in (404, 405)                         # the stand-alone mode is gone
+
+
+def test_a_claude_plan_that_cannot_be_drawn_falls_back_with_the_reason(data, monkeypatch):
+    ws = ex_words()
+    FakeClaude(monkeypatch, json.dumps({"rows": good_rows(len(ws))}))
+    real = planner.finish
+    n = []
+    monkeypatch.setattr(planner, "finish", lambda *a, **k: real(*a, **k) if n else (n.append(1), (_ for _ in ()).throw(TypeError("boom")))[1])
+    p = planner.plan(ws, 57.2)
+    assert p["source"] == "rules" and p["llm"]["code"] == "build" and "boom" in p["notes"][0]
+    monkeypatch.setattr(planner, "finish", real)
+    # the row that used to crash the builders: emphasis on the last word of a word-pop row
+    rows = good_rows(len(ws))
+    rows[0].update(type="wordpop", variant="right", emphasis=[rows[0]["w1"]])
+    FakeClaude(monkeypatch, json.dumps({"rows": rows}))
+    assert planner.plan(ws, 57.2)["source"] == "claude"
