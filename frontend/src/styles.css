@@ -2075,6 +2075,26 @@ a.chip { text-decoration: none; color: inherit; }
 .tm-page .row-buttons { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 6px 0; }
 .tm-swatch { display: inline-block; width: 26px; height: 12px; border-radius: 6px; vertical-align: middle; margin-right: 4px; }
 .tm-fix { margin-top: 12px; }
+.tm-used { display: flex; gap: 8px; flex-wrap: wrap; margin: 6px 0 4px; }
+.tm-used .tm-frame img { width: 96px; height: 96px; aspect-ratio: auto; object-fit: cover; }
+.gm1 { display: grid; gap: 12px; }
+.gm1-previews { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
+.gm1-big { position: relative; flex: 1 1 520px; max-width: 860px; }
+.gm1-big img { width: 100%; display: block; border-radius: 10px; aspect-ratio: 16 / 9; }
+.gm1-wait { aspect-ratio: 16 / 9; display: grid; place-items: center; border-radius: 10px; background: rgba(100, 68, 165, 0.07); color: var(--lila); }
+.gm1-small { width: 320px; max-width: 100%; display: grid; gap: 5px; justify-items: start; }
+.gm1-small img { border-radius: 8px; display: block; max-width: 100%; height: auto; }
+.gm1-small img.gm1-tiny { border-radius: 5px; margin-top: 8px; }
+.gm1-form { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); align-items: start; }
+.gm1-form label { display: grid; gap: 4px; }
+.gm1-form input { width: 100%; }
+.gm1-form .gm1-topic input { font-size: 1.25rem; font-weight: 700; letter-spacing: 0.04em; color: #7a649e; }
+.gm1-form .chip.on { background: var(--lila); color: #fff; }
+.gm1-tune { display: grid; gap: 6px; border-top: 1px solid rgba(100, 68, 165, 0.18); padding-top: 8px; justify-items: start; }
+.gm1-sliders { display: grid; gap: 8px 22px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); width: 100%; }
+.gm1-slider { display: grid; gap: 2px; }
+.gm1-slider input[type="range"] { width: 100%; }
+.gm1-slider .check-line { display: inline-flex; gap: 4px; margin-left: 8px; }
 .tm-fix-canvas { display: block; max-width: 100%; border-radius: 10px; cursor: crosshair; touch-action: none; }
 @font-face { font-family: "Montserrat ExtraLight"; src: url("./fonts/Montserrat-ExtraLight.ttf") format("truetype"); }
 @font-face { font-family: "Montserrat Light"; src: url("./fonts/Montserrat-Light.ttf") format("truetype"); }

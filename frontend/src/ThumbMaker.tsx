@@ -1,6 +1,7 @@
 import { displayName } from "./demo";
 import { useEffect, useRef, useState } from "react";
 import { api, type Project, type TmState, type TmVersion } from "./api";
+import { ThumbGm1 } from "./ThumbGm1";
 
 const LAYOUTS: [string, string][] = [
   ["auto", "Let the app choose"],
@@ -28,6 +29,20 @@ const DEFAULT_PAIRS = ["colours:lilac+pink", "colours:pink+yellow", "colours:yel
 export function ThumbMakerPage({ wid }: { wid?: string }) {
   const [projects, setProjects] = useState<Project[]>([]);
   const [own, setOwn] = useState<{ wid: string; name: string; count: number }[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const startWith = async (f?: File) => {
+    setBusy(true);
+    setErr(null);
+    try {
+      const s = await api.tmNew();
+      if (f) await api.tmPhotoUpload(s.wid, f);
+      window.location.hash = `#/thumbnail/${s.wid}`;
+    } catch (e) {
+      setErr((e as Error).message);
+      setBusy(false);
+    }
+  };
   useEffect(() => {
     if (wid) return;
     api.projects().then((p) => setProjects(p.filter((x) => x.mode === "youtube" && x.status === "fertig"))).catch(() => {});
@@ -39,9 +54,20 @@ export function ThumbMakerPage({ wid }: { wid?: string }) {
       <section className="card">
         <h2>Thumbnail maker</h2>
         <p className="small muted">
-          Describe a background, the app makes it as a picture, puts you in front of it and adds a 2-word title – 3 versions
-          for YouTube “Test &amp; Compare”.
+          Your “Give me 1 minute” look: your own photo on one side, on the other “give me 1 minute… / I'LL CHANGE HOW YOU FEEL
+          ABOUT / YOUR TOPIC”. Upload a photo and the thumbnail is there – you only type the topic.
         </p>
+        {err && <div className="banner error small">{err}</div>}
+        <div className="row-buttons">
+          <label className="btn">
+            {busy ? "Preparing your photo …" : "⬆ Upload a photo – make a thumbnail"}
+            <input type="file" accept="image/*" hidden disabled={busy} onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = "";
+              if (f) void startWith(f);
+            }} />
+          </label>
+        </div>
         <h4>From a YouTube project</h4>
         <div className="carousel-list small">
           {projects.map((p) => <a key={p.id} className="chip" href={`#/thumbnail/${p.id}`}>{displayName(p.name, p.original_name)}</a>)}
@@ -49,10 +75,10 @@ export function ThumbMakerPage({ wid }: { wid?: string }) {
         </div>
         <h4>Without a video (upload a photo)</h4>
         <div className="carousel-list small">
-          <button className="btn small-btn" onClick={async () => { const s = await api.tmNew(); window.location.hash = `#/thumbnail/${s.wid}`; }}>
-            + New thumbnail
+          <button className="btn ghost small-btn" disabled={busy} onClick={() => void startWith()}>
+            + New thumbnail (choose the photo there)
           </button>
-          {own.map((o) => <a title="Open – this thumbnail project" key={o.wid} className="chip" href={`#/thumbnail/${o.wid}`}>{o.name} · {o.count} versions</a>)}
+          {own.map((o) => <a title="Open – this thumbnail project" key={o.wid} className="chip" href={`#/thumbnail/${o.wid}`}>{o.name} · {o.wid.replace("own-", "").replace(/^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2}).*/, "$3.$2. $4:$5")}</a>)}
         </div>
       </section>
     </div>
@@ -73,12 +99,15 @@ function ThumbMaker({ wid }: { wid: string }) {
   const [behind, setBehind] = useState(false);
   const [doodles, setDoodles] = useState(false);
   const [fixing, setFixing] = useState(false);
+  const [design, setDesign] = useState<"gm1" | "other">("gm1");
+  const [used, setUsed] = useState<{ src: string; name: string }[]>([]);
 
   useEffect(() => {
     api.tmGet(wid).then((s) => {
       setSt(s);
       if (s.has_video) api.tmFrames(wid).then((r) => setFrames(r.frames)).catch(() => {});
     }).catch((e) => setErr(e.message));
+    api.tmPhotos(wid).then((r) => setUsed(r.photos)).catch(() => {});
   }, [wid]);
 
   const act = async (label: string, fn: () => Promise<TmState>) => {
@@ -120,16 +149,29 @@ function ThumbMaker({ wid }: { wid: string }) {
         )}
         <div className="row-buttons">
           <label className="btn ghost">
-            {busy === "photo" ? "Cutting you out …" : "Upload a photo"}
+            {busy === "photo" ? "Preparing your photo …" : st.photo ? "Upload another photo" : "Upload a photo"}
             <input type="file" accept="image/*" hidden disabled={!!busy} onChange={(e) => {
               const f = e.target.files?.[0];
               e.target.value = "";
               if (f) void act("photo", () => api.tmPhotoUpload(wid, f));
             }} />
           </label>
-          {busy === "photo" && <span className="small muted">Cutting you out (incl. fingers and hair) …</span>}
+          {busy === "photo" && <span className="small muted">Finding you in the photo (a few seconds) …</span>}
         </div>
-        {st.cutout && (
+        {!!used.length && (
+          <>
+            <p className="small muted">… or take a photo you used before:</p>
+            <div className="tm-used">
+              {used.map((u) => (
+                <button key={u.src} className="tm-frame" disabled={!!busy} title={`Use this photo again (${u.name})`}
+                  onClick={() => act("photo", () => api.tmPhotoUse(wid, u.src))}>
+                  <img src={api.tmPhotoThumbUrl(u.src)} alt={`Photo used before – ${u.name}`} loading="lazy" />
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+        {design === "other" && st.cutout && (
           <div className="tm-cut">
             <img className="checker" src={`${v(st.cutout)}?v=${st.photo_v ?? 0}`} alt="You, cut out" />
             <span className="small muted">Your cut-out ({st.photo_source}). Your photo is never colour-graded.
@@ -138,13 +180,27 @@ function ThumbMaker({ wid }: { wid: string }) {
             </span>
           </div>
         )}
-        {st.cutout && fixing && (
+        {design === "other" && st.cutout && fixing && (
           <CutoutFixer wid={wid} v={st.photo_v ?? 0} onState={(s) => setSt(s)} onErr={setErr} onDone={() => setFixing(false)} />
         )}
       </section>
 
       <section className="card">
-        <h3>2 · Background &amp; title</h3>
+        <div className="carousel-head">
+          <h3>2 · Your thumbnail</h3>
+          <span className="tm-move small">
+            <span className="seg">
+              <button className={design === "gm1" ? "on" : ""} onClick={() => setDesign("gm1")}>Give me 1 minute</button>
+              <button className={design === "other" ? "on" : ""} title="The older designs: botanical, blurred photo, my colours, AI backgrounds"
+                onClick={() => setDesign("other")}>Other designs</button>
+            </span>
+          </span>
+        </div>
+        {design === "gm1" && <ThumbGm1 key={wid} wid={wid} st={st} onState={setSt} onErr={setErr} />}
+      </section>
+
+      {design === "other" && <section className="card">
+        <h3>Other designs · background &amp; title</h3>
         <div className="row-buttons small">
           <button className={`btn small-btn ${mode === "botanical" ? "" : "ghost"}`} onClick={() => setMode("botanical")}>🌿 My channel look (cream · leaves · lilac/yellow/green)</button>
           <button className={`btn small-btn ${mode === "blur" ? "" : "ghost"}`} onClick={() => setMode("blur")}>My own photo, blurred</button>
@@ -250,9 +306,9 @@ function ThumbMaker({ wid }: { wid: string }) {
             or the image service in Settings, then press “New background”.
           </div>
         )}
-      </section>
+      </section>}
 
-      {!!st.versions?.length && (
+      {design === "other" && !!st.versions?.length && (
         <section className="card">
           <div className="carousel-head">
             <h3>3 · Your versions</h3>

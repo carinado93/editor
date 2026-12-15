@@ -324,7 +324,20 @@ export interface TmSpec {
 export interface TmVersion {
   id: string; prompt: string; bg: string; spec: TmSpec; png: string; layout_used: string; warnings: string[]; size: number;
 }
+export interface TmGm1Opts {
+  small: string; middle: string; topic: string; side: "auto" | "left" | "right";
+  size: number; ypos: number; zoom: number; dx: number; dy: number; lighten: number | null;
+}
+export interface TmGm1 {
+  opts: TmGm1Opts; preview?: string; small?: string;
+  info?: {
+    side: "left" | "right"; lighten: number; contrast: Record<string, number>; topic_px_small: number; placeholder: boolean;
+    warnings: string[]; notes: string[]; lines: { kind: string; text: string; size: number; box: number[] }[];
+  };
+  final?: { file: string; bytes: number; width: number; height: number; topic: string };
+}
 export interface TmState {
+  gm1?: TmGm1; gm1_hint?: { topic?: string; middle?: string };
   cut_warnings?: string[];
   wid: string; name: string; has_video: boolean; cost: string; provider: string;
   photo?: string; cutout?: string; photo_source?: string; photo_v?: number;
@@ -666,6 +679,12 @@ export const api = {
   tmFrameUrl: (wid: string, name: string) => `/api/thumbmaker/${wid}/frame/${encodeURIComponent(name)}`,
   tmPhotoFrame: (wid: string, k: number) => call<TmState>(`/api/thumbmaker/${wid}/photo/frame/${k}`, { method: "POST" }),
   tmPhotoUpload: (wid: string, f: File) => call<TmState>(`/api/thumbmaker/${wid}/photo`, { method: "PUT", body: f }),
+  tmPhotos: (skip = "") => call<{ photos: { src: string; name: string }[] }>(`/api/thumbmaker/photos?skip=${encodeURIComponent(skip)}`),
+  tmPhotoThumbUrl: (src: string) => `/api/thumbmaker/photos/${encodeURIComponent(src)}/thumb`,
+  tmPhotoUse: (wid: string, src: string) => call<TmState>(`/api/thumbmaker/${wid}/photo/use`, json({ src })),
+  tmGm1: (wid: string, opts: Partial<TmGm1Opts>) =>
+    call<TmState>(`/api/thumbmaker/${wid}/gm1`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(opts) }),
+  tmGm1Final: (wid: string, opts: Partial<TmGm1Opts>) => call<TmState>(`/api/thumbmaker/${wid}/gm1/final`, json(opts)),
   tmFixCutout: (wid: string, strokes: { x: number; y: number; r: number; mode: string }[], reset = false) =>
     call<TmState>(`/api/thumbmaker/${wid}/photo/fix`, json({ strokes, reset })),
   tmSuggest: (wid: string, engine = "claude") => call<TmState>(`/api/thumbmaker/${wid}/suggest/${engine}`, { method: "POST" }),
