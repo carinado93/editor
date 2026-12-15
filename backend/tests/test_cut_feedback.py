@@ -359,3 +359,27 @@ def test_recording_with_noise_suppression_still_gets_its_pauses_cut():
     voice(audio, 2.2, 2.8, 0.3)
     ev = run(transcript(words), silences=silence.analyse_audio(audio, words))
     assert removed(ev, 1.2, 2.0) > 0.5
+
+
+def test_pause_is_cut_when_the_next_word_is_reported_a_bit_early():
+    # found with real speech: the recogniser starts "After" 0.3 s before the voice really sets in, so the silence
+    # reaches into that word. The pause was then skipped completely ("a break after almost every sentence").
+    words = [{"w": "sauce.", "s": 0.5, "e": 1.0, "p": 0.9}, {"w": "After", "s": 2.3, "e": 2.9, "p": 0.9},
+             {"w": "early", "s": 2.9, "e": 3.3, "p": 0.9}]
+    audio = room(4.0)
+    voice(audio, 0.5, 1.0, 0.3)
+    voice(audio, 2.6, 3.3, 0.3)          # the voice really starts at 2.6, not 2.3
+    ev = run(transcript(words), silences=silence.analyse_audio(audio, words))
+    assert removed(ev, 1.2, 2.2) > 0.6
+    assert removed(ev, 2.55, 3.3) == 0   # the real word stays complete
+
+
+def test_a_loud_breath_in_a_pause_is_not_speech():
+    words = [{"w": "brothels.", "s": 0.5, "e": 1.0, "p": 0.9}, {"w": "I", "s": 4.0, "e": 4.4, "p": 0.9}]
+    audio = room(5.0)
+    voice(audio, 0.5, 1.0, 0.3)
+    voice(audio, 4.0, 4.4, 0.3)
+    n = int(0.5 * SR)
+    audio[int(2.0 * SR):int(2.0 * SR) + n] += (np.random.default_rng(3).normal(0, 0.03, n) * np.hanning(n)).astype(np.float32)
+    ev = run(transcript(words), silences=silence.analyse_audio(audio, words))
+    assert removed(ev, 1.3, 3.7) > 2.2

@@ -480,3 +480,11 @@ All drawn from scratch in Carina's colours/fonts – no CapCut assets (templates
 - `cuts.timeline`: if the word times say "pause" and the sound map shows no silence at all in that gap, the old
   word-time rule applies (never worse than before). In such a gap every silent piece is shortened to the tempo target.
 - Not verified on her real audio (not available here).
+
+### 2026-12-15 – Pauses still stayed in: real cause found with real speech
+- Reproduced end to end with real recordings (transcribed with the app's own speech recognition): the recogniser
+  often reports the next word a bit before the voice really starts, so the silence reaches into that word.
+  `cuts.timeline` (`silent_runs`) then postponed the pause to the next word pair, where it was never cut. Now it is
+  only postponed when the silence runs through the whole word.
+- `silence.py` VERSION 3: a sound without any voiced part (breath, rustle, click) is not speech, even when loud.
+- Check on the real-speech sample: every pause between sentences is shortened; speech the recogniser missed stays.

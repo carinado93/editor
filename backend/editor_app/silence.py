@@ -16,7 +16,7 @@ import numpy as np
 
 from .transcribe import SR, read_wav
 
-VERSION = 2
+VERSION = 3
 FRAME = 0.02          # Schrittweite (wie noises.FRAME)
 WIN = 0.04            # Fenster für die Stimm-Erkennung (mind. 2 Perioden bei tiefer Stimme)
 FLOOR_PCT = 10        # Grundrauschen = 10. Perzentil der Lautstärke
@@ -28,6 +28,7 @@ LOUD_BELOW_SPEECH = 12.0       # so nah am Sprech-Pegel zählt jeder Ton (auch s
 VOICED = 0.42         # ab dieser Periodizität (0..1) gilt ein leiser Ton als Stimme
 BRIDGE = 0.10         # Lücken bis 0,1 s innerhalb eines Worts (stimmlose Laute) überbrücken
 MIN_VOICE = 0.12      # kürzere "Stimme" ist ein Knacken/Schmatzen, kein Wort
+MIN_VOICED_FRAMES = 3 # so viele 20-ms-Schritte davon müssen klingen (Vokal), sonst ist es Atmen/Geräusch
 PAD = 0.02            # ein Schritt Rand um jede Stimme; die eigentliche Luft lässt cuts.timeline (mind. 0,08 s)
 MIN_QUIET = 0.15      # kürzere Stille wird nicht gemerkt
 
@@ -96,8 +97,10 @@ def analyse_audio(audio: np.ndarray, words: list[dict]) -> dict:
         else:
             merged.append([a, b])
     mask = np.zeros(n, dtype=bool)
+    voiced = (db > low) & (per >= VOICED)
     for a, b in merged:
-        if b - a >= min_n:
+        # Nur Laut ohne klingende Stimme (Atmen, Rascheln, Klick) ist kein Wort – auch wenn es laut ist
+        if b - a >= min_n and int(voiced[a:b].sum()) >= MIN_VOICED_FRAMES:
             mask[max(0, a - pad_n):min(n, b + pad_n)] = True
     quiet = [[round(a * FRAME, 3), round(b * FRAME, 3)] for a, b in _runs(~mask) if (b - a) * FRAME >= MIN_QUIET]
     return {"v": VERSION, "floor": round(floor, 1), "speech": round(speech, 1), "threshold": round(low, 1),

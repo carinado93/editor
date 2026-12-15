@@ -436,7 +436,9 @@ def timeline(words: list[dict], flags: list[str | None], duration: float, tempo:
         if runs and runs[-1][1] >= hi - 1e-6 and wb["e"] - wb["s"] > WORD_CORE and b + 1 < len(words) \
                 and flags[b + 1] is None:
             k = bisect.bisect_right(quiet, [hi, float("inf")]) - 1
-            if k >= 0 and quiet[k][0] < hi < quiet[k][1]:
+            # … aber nur, wenn die Stille wirklich durch das ganze Wort b läuft. Endet sie kurz nach dessen (oft zu
+            # früh gemeldetem) Anfang, wird hier gekürzt – sonst bliebe die Pause nach fast jedem Satz stehen.
+            if k >= 0 and quiet[k][0] < hi and quiet[k][1] >= wb["e"] - 0.05:
                 runs = runs[:-1]
         return runs
 
