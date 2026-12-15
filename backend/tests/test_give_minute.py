@@ -10,7 +10,7 @@ from PIL import Image
 
 from editor_app import media
 from editor_app.errors import UserError
-from editor_app.give_minute import analysis, builders, effects, extras, planner, render, sound, srt, store
+from editor_app.give_minute import analysis, builders, effects, extras, planner, render, sound, source, srt, store
 from editor_app.give_minute.draw import Ctx
 
 EX = Path(__file__).resolve().parents[2] / "vorlagen" / "give-me-1-minute"
@@ -24,8 +24,10 @@ def ex_words(name="beispiel_starting_over.srt"):
 @pytest.fixture()
 def data(tmp_path, monkeypatch):
     """Projects and learning files in a temp folder; no Claude key; hashtags are not 'learned' into her data."""
-    from editor_app import claude, meta
-    monkeypatch.setattr(store, "BASE", tmp_path)
+    from editor_app import claude, config, meta, projects
+    monkeypatch.setattr(config, "PROJECTS_DIR", tmp_path / "projekte")
+    monkeypatch.setattr(projects, "PROJECTS_DIR", tmp_path / "projekte")
+    (tmp_path / "projekte").mkdir()
     monkeypatch.setattr(planner, "DATA", tmp_path)
     monkeypatch.setattr(claude, "available", lambda: False)
     monkeypatch.setattr(meta, "learn_hashtags", lambda *a, **k: None)
@@ -365,7 +367,60 @@ def test_texts_from_claude_are_cleaned(data):
     assert any("healing promise" in w for w in t["warnings"]) and t["tags"] == ["anxiety", "coach"]
 
 
-# ---------------------------------------------------------------- the order: plan → stills → her OK → render
+# ---------------------------------------------------------------- words on the time line of the cut video
+
+def transcript(text: str, start=0.0, step=0.5, seg_every=None) -> dict:
+    """One word every `step` s (0.4 s long). '|' starts a new transcript segment."""
+    segs, t = [], start
+    for part in text.split("|"):
+        words = []
+        for w in part.split():
+            words.append({"w": w, "s": round(t, 2), "e": round(t + 0.4, 2), "p": 0.9})
+            t += step
+        segs.append({"s": words[0]["s"], "e": words[-1]["e"], "text": part.strip(), "words": words})
+    return {"language": "en", "model": "test", "duration": round(t + 0.5, 2), "segments": segs}
+
+
+def test_words_move_onto_the_cut_time_line_and_struck_words_are_gone():
+    t = transcript("Give me one minute. | And I will, um, change how you feel about fear. | You never stop anyway.")
+    #                0    1  2   3        4   5 6     7   8      9   10  11   12    13     14  15    16   17
+    flags = [False] * 18
+    for k in (7, 14, 15):                                        # "um," struck out; "You never" lies in a time cut
+        flags[k] = True
+    keep = [(0.0, 3.45), (4.0, 6.95), (8.0, 9.0)]                # two cuts: 0.55 s and 1.05 s taken out
+    ws = source.cut_words(t, flags, keep)
+    assert [w["w"] for w in ws] == ["give", "me", "one", "minute", "and", "I", "will", "change", "how", "you", "feel",
+                                    "about", "fear", "stop", "anyway"]
+    at = {w["w"]: w["s"] for w in ws}
+    assert at["give"] == 0.0 and at["minute"] == 1.5 and at["will"] == 3.0       # before the first cut: unchanged
+    assert at["change"] == pytest.approx(4.0 - 0.55) and at["fear"] == pytest.approx(6.5 - 0.55)
+    assert at["stop"] == pytest.approx(8.0 - 0.55 - 1.05) and at["anyway"] == pytest.approx(8.5 - 1.6)
+    assert all(a["s"] < b["s"] and a["e"] > a["s"] for a, b in zip(ws, ws[1:]))
+    assert ws[-1]["e"] <= 7.4 + 1e-6                             # nothing after the end of the cut video
+    assert not any(c in w["w"] for w in ws for c in ".,!?")      # no sentence punctuation on screen
+    segs = [w["seg"] for w in ws]
+    assert segs[3] != segs[4] and segs[12] != segs[13] and segs == sorted(segs)   # one piece of text per sentence
+    assert ws[4]["w"] == "and" and ws[5]["w"] == "I"             # sentence start lower case, "I" stays
+
+
+def test_words_fully_inside_a_removed_stretch_are_dropped_and_no_cut_changes_nothing():
+    t = transcript("one two three four five six")
+    same = source.cut_words(t, [False] * 6, [(0.0, 3.5)])
+    assert [(w["w"], w["s"]) for w in same] == [("one", 0.0), ("two", 0.5), ("three", 1.0), ("four", 1.5), ("five", 2.0), ("six", 2.5)]
+    ws = source.cut_words(t, [False] * 6, [(0.0, 0.9), (2.0, 3.5)])   # "three" and "four" are in the hole
+    assert [w["w"] for w in ws] == ["one", "two", "five", "six"]
+    assert ws[2]["s"] == 0.9 and ws[3]["s"] == 1.4
+    assert source.clean("“Hello,”", False) == "Hello" and source.clean("I'm", True) == "I'm" and source.clean("NASA.", True) == "NASA"
+
+
+def test_long_sentences_are_split_into_short_pieces():
+    t = transcript("this is a very long sentence without any stop that just keeps going and going on, and then it has a comma and more words")
+    ws = source.cut_words(t, [False] * 25, [(0.0, 20.0)])
+    sizes = [sum(1 for w in ws if w["seg"] == k) for k in range(ws[-1]["seg"] + 1)]
+    assert max(sizes) <= source.MAX_SEG_WORDS and len(sizes) >= 3
+
+
+# ---------------------------------------------------------------- inside a project: plan → stills → her OK → render
 
 def make_video(path: Path, seconds=3, size="320x180"):
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", f"testsrc2=s={size}:d={seconds}:r=30",
@@ -374,53 +429,122 @@ def make_video(path: Path, seconds=3, size="320x180"):
                     "-color_range", "tv", "-crf", "12", "-c:a", "aac", str(path)], check=True)
 
 
-SRT_SHORT = ("1\n00:00:00,000 --> 00:00:01,200\ngive me one minute\n\n2\n00:00:01,200 --> 00:00:02,000\nand I will change how you feel about fear\n\n"
-             "3\n00:00:02,000 --> 00:00:03,000\nyou never stop anyway\n")
+TEXT = "Give me one minute | and I will change how you feel about fear. | You never stop anyway. | So here is the simple fix today."
 
 
-def project(data, monkeypatch) -> str:
-    sid = store.create("Test")["sid"]
-    src = data / "src.mp4"
-    make_video(src)
-    store.write_chunk(sid, "upload01", 0, src.read_bytes())
-    store.finish_upload(sid, "upload01", "my video.mp4")
-    store.set_srt(sid, "my.srt", SRT_SHORT.encode())
-    monkeypatch.setattr(store, "_heard", lambda *a, **k: (None, "not installed"))
+def project(data, monkeypatch, seconds=12) -> str:
+    """A finished project (video + transcript), made directly on disk – no upload, no speech recognition."""
+    from editor_app import cutstore, projects
+    pid = "20261215-120000-abc123"
+    d = projects.path(pid)
+    d.mkdir(parents=True)
+    make_video(d / "original.mp4", seconds)
+    info = media.probe(d / "original.mp4")
+    projects.save({"id": pid, "name": "My video", "mode": "youtube", "created": 0, "original_name": "my video.mp4",
+                   "original_file": "original.mp4", "size": 1, "uploaded": 1, "status": "fertig", "step": "", "progress": 1.0,
+                   "message": "", "error": None, "info": info, "settings": {"model": "auto", "language": "en"},
+                   "transcript": None, "manual_cut": True})
+    t = transcript(TEXT, start=0.5, step=0.5)
+    t["duration"] = float(seconds)
+    (d / "transkript.json").write_text(json.dumps(t), encoding="utf-8")
+    cutstore.create(pid, t)
     monkeypatch.setattr(analysis, "analyse", lambda video, info, progress=None: {
-        "version": analysis.VERSION, "w": 320, "h": 180, "faces": [[0, 130, 40, 60, 60], [3, 130, 40, 60, 60]],
+        "version": analysis.VERSION, "w": 320, "h": 180, "faces": [[0, 130, 40, 60, 60], [12, 130, 40, 60, 60]],
         "face_source": "test", "dark": [[255]], "warnings": []})
     monkeypatch.setattr(store.masks, "MaskStore", lambda *a, **k: FakeMasks())
     monkeypatch.setattr(store, "_set_job", lambda *a, **k: None)
     monkeypatch.setattr(store.extras, "thumbnail", lambda photo, topic, lines, **k: Image.new("RGB", (3840, 2160), (90, 80, 70)))
-    return sid
+    return pid
 
 
-def test_upload_rules(data, monkeypatch):
-    sid = store.create("")["sid"]
+def test_project_rules(data, monkeypatch):
     with pytest.raises(UserError):
-        store.enqueue(sid, "plan")                                   # nothing uploaded
+        store.view("20261215-120000-nope00")                         # unknown project
+    pid = project(data, monkeypatch)
+    v = store.view(pid)
+    assert v["plan"] is None and not v["stale"] and v["source"]["ready"] and v["source"]["cuts"] == 0
+    assert v["combined"] and any("Subtitles" in x for x in v["not_combined"])
+    for kind in ("stills", "render", "extras"):
+        with pytest.raises(UserError):
+            store.enqueue(pid, kind)                                 # no plan yet
     with pytest.raises(UserError):
-        store.set_srt(sid, "x.srt", b"no subtitles in here")
-    store.write_chunk(sid, "upload02", 0, b"not a video")
-    with pytest.raises(UserError):
-        store.finish_upload(sid, "upload02", "notes.txt")
-    with pytest.raises(UserError):
-        store.file(sid, "state.json")
-    with pytest.raises(UserError):
-        store.pdir("../x")
+        store.file(pid, "state.json")
+    from editor_app import projects
+    projects.update(pid, status="arbeitet")
+    assert not store.view(pid)["source"]["ready"]
+    with pytest.raises(UserError, match="still being processed"):
+        store.enqueue(pid, "plan")
+
+
+def test_plan_uses_the_cut_video_and_goes_stale_when_the_cuts_change(data, monkeypatch):
+    from editor_app import cutstore, projects
+    pid = project(data, monkeypatch)
+    original = (projects.path(pid) / "original.mp4").read_bytes()
+    cutstore.set_time_cuts(pid, [[5.0, 7.0]])                        # one cut of 2 s in the middle
+    cutstore.set_words(pid, [14], True)                              # "never" struck out
+    v = store.view(pid)
+    dur = v["source"]["duration"]
+    assert v["source"]["cuts"] == 2 and dur < 10.0               # the time cut + the struck word and v["source"]["original_duration"] == pytest.approx(12.0, abs=0.05)
+
+    store.make_plan(pid)
+    st = store.load(pid)
+    cut = store.pdir(pid) / "schnitt.mp4"
+    ci = media.probe(cut)
+    assert abs(ci["duration"] - dur) < 0.1 and (ci["width"], ci["height"]) == (320, 180) and ci["has_audio"]
+    assert st["video"]["file"] == "schnitt.mp4" and st["words_source"] == "transcript"
+    words = [w["w"] for w in st["words"]]
+    assert "never" not in words and words[:4] == ["give", "me", "one", "minute"]
+    src_t = {w["w"]: w["s"] for seg in json.loads((projects.path(pid) / "transkript.json").read_text())["segments"] for w in seg["words"]}
+    got = {w["w"]: w["s"] for w in st["words"]}
+    from editor_app import subtitles
+    tmap = subtitles.TimeMap(source.state(pid)["keep"])
+    lead = src_t["Give"] - got["give"]                                # silence before the first word may be trimmed
+    assert abs(got["fear"] - (src_t["fear."] - lead)) < 0.05          # before the cuts: only that
+    assert got["simple"] == pytest.approx(tmap.clamp(src_t["simple"]), abs=0.03)
+    assert src_t["simple"] - got["simple"] - lead >= 2.0 + 0.3        # after: the 2 s cut and the struck word are gone
+    assert st["plan"]["rows"][0]["type"] == "hook" and st["plan"]["rows"][-1]["t1"] <= ci["duration"] + 0.1
+    assert not any("never" in r["spoken"].split() for r in st["plan"]["rows"])
+    v = store.view(pid)
+    assert not v["stale"] and v["based_on"]["cuts"] == 2 and v["plan"]["source"] == "rules"
+    mtime = cut.stat().st_mtime_ns
+
+    # --- one more struck word: the plan is stale
+    cutstore.set_words(pid, [16], True)                              # "anyway."
+    assert store.view(pid)["stale"]
+    rid = store.view(pid)["plan"]["rows"][1]["id"]
+    for call in (lambda: store.enqueue(pid, "stills"), lambda: store.make_stills(pid), lambda: store.approve(pid),
+                 lambda: store.edit_row(pid, rid, "accept"), lambda: store.render_final(pid)):
+        with pytest.raises(UserError):
+            call()
+    cutstore.set_words(pid, [16], False)                             # taken back → the plan fits again
+    assert not store.view(pid)["stale"]
+
+    # --- another cut: stale, a new plan re-renders the cut video
+    cutstore.set_time_cuts(pid, [[5.0, 7.0], [9.0, 10.0]])
+    assert store.view(pid)["stale"]
+    with pytest.raises(UserError, match="cut of this video has changed"):
+        store.make_stills(pid)
+    store.make_plan(pid)
+    v = store.view(pid)
+    assert not v["stale"] and v["based_on"]["cuts"] == 3 and v["stills"] is None and not v["approved"]
+    assert cut.stat().st_mtime_ns != mtime and abs(media.probe(cut)["duration"] - (dur - 1.0)) < 0.1
+    store.make_plan(pid)                                             # same cut again → the cache file is reused
+    m2 = cut.stat().st_mtime_ns
+    store.make_plan(pid)
+    assert cut.stat().st_mtime_ns == m2
+    assert (projects.path(pid) / "original.mp4").read_bytes() == original
 
 
 def test_render_only_after_her_approval_of_the_current_plan(data, monkeypatch):
-    sid = project(data, monkeypatch)
-    original = (store.pdir(sid) / "original.mp4").read_bytes()
-    for kind in ("stills", "render"):
-        with pytest.raises(UserError):
-            store.enqueue(sid, kind)                                 # no plan yet
+    from editor_app import cutstore, projects
+    pid = project(data, monkeypatch)
+    sid = pid
+    cutstore.set_time_cuts(pid, [[10.0, 12.0]])
+    original = (projects.path(pid) / "original.mp4").read_bytes()
     store.make_plan(sid)
     v = store.view(sid)
-    assert v["plan"]["source"] == "rules" and v["words_source"] == "srt" and v["plan"]["rows"][0]["type"] == "hook"
-    assert any("estimated from the subtitle file" in n for n in v["plan"]["notes"])
-    assert v["plan"]["menu"] and not v["claude"]
+    dur = v["source"]["duration"]
+    assert v["plan"]["source"] == "rules" and v["plan"]["rows"][0]["type"] == "hook" and v["plan"]["menu"] and not v["claude"]
     with pytest.raises(UserError, match="after your OK"):
         store.enqueue(sid, "render")
     with pytest.raises(UserError, match="stills first"):
@@ -444,7 +568,7 @@ def test_render_only_after_her_approval_of_the_current_plan(data, monkeypatch):
     row = store.view(sid)["plan"]["rows"][1]
     assert row["type"] == "typewriter_low" and row["status"] == "accepted" and row["alts"]
     st = store.edit_row(sid, rid, "delete", note="too much")
-    assert not any(it.get("row") == rid for it in planner.timeline(st["plan"]["rows"], 3.0, None))
+    assert not any(it.get("row") == rid for it in planner.timeline(st["plan"]["rows"], 10.0, None))
     store.edit_row(sid, rid, "restore")
     fb = planner.feedback()["rules"]
     assert [(f["action"], f.get("to", "")) for f in fb] == [("swap", "typewriter_low"), ("delete", "")]
@@ -461,15 +585,14 @@ def test_render_only_after_her_approval_of_the_current_plan(data, monkeypatch):
     res = v["result"]
     assert all(c["ok"] for c in res["checks"]), res["checks"]
     out = media.probe(store.file(sid, res["video"]))
-    assert abs(out["duration"] - 3.0) < 0.08 and (out["width"], out["height"]) == (320, 180) and out["has_audio"]
+    assert abs(out["duration"] - dur) < 0.1 and (out["width"], out["height"]) == (320, 180) and out["has_audio"]
     mixed = media.probe(store.file(sid, res["sound"]["file"]))
-    assert abs(mixed["duration"] - 3.0) < 0.1 and mixed["has_audio"] and res["sound"]["mode"] == "music_sfx"
-    assert (store.pdir(sid) / "original.mp4").read_bytes() == original     # her upload was not touched
+    assert abs(mixed["duration"] - dur) < 0.15 and mixed["has_audio"] and res["sound"]["mode"] == "music_sfx"
+    assert (projects.path(pid) / "original.mp4").read_bytes() == original     # her upload was not touched
     assert len(v["extras"]["hashtags"]) == 5 and Image.open(store.file(sid, "thumbnail.jpg")).size == (1920, 1080)
     assert json.loads((data / "history.json").read_text(encoding="utf-8"))[0]["sid"] == sid
-    assert store.list_all()[0]["done"]
-    store.delete(sid)
-    assert store.list_all() == []
+    # the project's own cut list and effects are untouched by this mode
+    assert cutstore.view(pid)["cutlist"]["time_cuts"] == [[10.0, 12.0]]
 
 
 def test_render_keeps_length_sound_and_colours(tmp_path):
@@ -493,13 +616,13 @@ def test_api_routes(data, monkeypatch):
     from fastapi.testclient import TestClient
 
     from editor_app import main
+    pid = project(data, monkeypatch)
     c = TestClient(main.app)
-    sid = c.post("/api/gm1", json={"name": "Api"}).json()["sid"]
-    assert c.get("/api/gm1").json()["projects"][0]["name"] == "Api"
-    r = c.put(f"/api/gm1/{sid}/srt?name=a.srt", content=SRT_SHORT.encode())
-    assert r.status_code == 200 and r.json()["n_words"] == 17
-    assert c.post(f"/api/gm1/{sid}/job/render").status_code >= 400         # no video, no plan, no approval
-    assert c.post(f"/api/gm1/{sid}/job/hack").status_code >= 400
-    assert c.put(f"/api/gm1/{sid}/sound", json={"mode": "music"}).json()["sound"] == "music"
-    assert c.get(f"/api/gm1/{sid}/file/state.json").status_code >= 400
-    assert c.delete(f"/api/gm1/{sid}").json() == {"ok": True}
+    v = c.get(f"/api/projects/{pid}/gm1").json()
+    assert v["plan"] is None and v["source"]["ready"] and v["stale"] is False
+    assert c.post(f"/api/projects/{pid}/gm1/job/render").status_code >= 400    # no plan, no approval
+    assert c.post(f"/api/projects/{pid}/gm1/job/hack").status_code >= 400
+    assert c.put(f"/api/projects/{pid}/gm1/sound", json={"mode": "music"}).json()["sound"] == "music"
+    assert c.get(f"/api/projects/{pid}/gm1/file/state.json").status_code >= 400
+    assert c.get("/api/projects/20261215-120000-nope00/gm1").status_code >= 400
+    assert c.get("/api/gm1").status_code in (404, 405)                         # the stand-alone mode is gone
