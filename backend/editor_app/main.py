@@ -2239,6 +2239,21 @@ def gm1_row(pid: str, rid: str, body: Gm1RowBody):
     return store.view(pid)
 
 
+class Gm1TimeBody(BaseModel):
+    start: float | None = None
+    end: float | None = None
+    snap: bool = False
+
+
+@app.put("/api/projects/{pid}/gm1/row/{rid}/time")
+def gm1_row_time(pid: str, rid: str, body: Gm1TimeBody):
+    """Her own start / stop for a row; snap = back to the moment the words are spoken."""
+    from .give_minute import store
+
+    store.edit_time(pid, rid, body.start, body.end, body.snap)
+    return store.view(pid)
+
+
 @app.post("/api/projects/{pid}/gm1/accept-all")
 def gm1_accept_all(pid: str):
     from .give_minute import store

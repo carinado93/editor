@@ -20,6 +20,7 @@ import traceback
 from pathlib import Path
 
 from .. import fsutil
+from ..errors import UserError
 from ..config import ROOT
 from . import builders, effects
 from .builders import norm
@@ -130,14 +131,22 @@ def finish(rows: list[dict], words: list[dict], duration: float, hook: dict | No
     """Give every row its times and build its timeline entries. A row stays until the next one starts."""
     rows = sorted(rows, key=lambda r: r["w0"])
     n_giant = 0
+    def start(r) -> float:                     # when the row's first word is spoken (+ her own shift, if any)
+        return max(0.0, words[r["w0"]]["s"] + (float(r.get("dt") or 0.0) if r["type"] != "hook" else 0.0))
     for i, r in enumerate(rows):
         nxt = rows[i + 1] if i + 1 < len(rows) else None
         r["id"] = r.get("id") or f"r{i:02d}_{r['w0']}"
-        r["t0"] = round(0.0 if i == 0 else words[r["w0"]]["s"], 2)
-        r["t1"] = round(words[nxt["w0"]]["s"] if nxt else duration, 2)
-        if nxt is None:
-            r["t1"] = round(duration + 0.05, 2)
+        dt = float(r.get("dt") or 0.0) if r["type"] != "hook" else 0.0
+        r["t0"] = round(0.0 if i == 0 else min(start(r), duration - 0.3), 2)
+        # stop: the row stays until the next one starts (her readability rule), never shorter than its words + a moment
+        r["t1"] = round(start(nxt) if nxt else duration + 0.05, 2)
+        if r["t1"] < r["t0"] + 0.3:            # she moved this row behind the start of the next one
+            r["t1"] = round(min(duration + 0.05, r["t0"] + max(MIN_ROW, words[r["w1"]]["e"] - words[r["w0"]]["s"] + 0.4)), 2)
+        if r.get("end") is not None and r["type"] != "hook":      # her own stop time
+            r["t1"] = round(min(duration + 0.05, max(float(r["end"]), r["t0"] + 0.3)), 2)
         ws = words[r["w0"]:r["w1"] + 1]
+        if dt:                                 # moved by her: every word keeps its distance to the row's start
+            ws = [{**w, "s": max(0.0, w["s"] + dt), "e": max(0.05, w["e"] + dt)} for w in ws]
         if r["type"] == "hook":
             r["items"], topic = builders.hook_items(words, hook, r["t1"])
             r["text"] = "give me one · MINUTE · and I will · CHANGE · … · " + topic
@@ -153,7 +162,106 @@ def finish(rows: list[dict], words: list[dict], duration: float, hook: dict | No
         for it in r["items"]:
             it["row"] = r["id"]
             it["t1"] = round(min(max(it["t1"], it["t0"] + 0.2), duration + 0.05), 2)
+    for r, problems in zip(rows, verify(rows, words, duration)):
+        r["flags"] = problems
     return rows
+
+
+# ---------------------------------------------------------------- do the rows fit the spoken words?
+
+def _tok(s: str) -> list[str]:
+    return [t for t in re.sub(r"[^a-z0-9' ]+", " ", str(s).lower().replace("’", "'")).split() if t]
+
+
+def _same(a: str, b: str) -> bool:
+    """'years' on screen for the spoken 'year', '10' for 'ten' is not checked – only clearly different words count."""
+    a, b = a.strip("'"), b.strip("'")
+    return a == b or (len(a) >= 3 and len(b) >= 3 and (a.startswith(b) or b.startswith(a)))
+
+
+def verify(rows: list[dict], words: list[dict], duration: float) -> list[list[str]]:
+    """For every row: what does not fit the speech (empty list = fine).
+    - words on screen that are not spoken in the row's sentence,
+    - a text that appears clearly before its word is spoken, or long after,
+    - a row whose pictures lie outside its start/stop time, or that is visible too briefly to read.
+    Times are compared on the cut time line; a shift she made herself (`dt`) is respected."""
+    out: list[list[str]] = []
+    live = [r for r in rows if r.get("status") != "deleted"]
+    for r in rows:
+        probs: list[str] = []
+        if r["type"] == "hook" or r.get("status") == "deleted" or not r.get("items"):
+            out.append(probs)
+            continue
+        dt = float(r.get("dt") or 0.0)
+        ws = words[r["w0"]:r["w1"] + 1]
+        spoken = [(t, w["s"] + dt) for w in ws for t in _tok(w["w"])]
+        foreign, early, late = [], [], []
+        for part in builders.screen_parts(r["items"]):
+            toks = [t for t in _tok(part["text"]) if not t.isdigit()]
+            if not toks:
+                continue
+            hits = [s for t, s in spoken if _same(t, toks[0])]
+            miss = [t for t in toks if not any(_same(t, sp) for sp, _s in spoken)]
+            if miss:
+                foreign += miss
+                continue
+            if hits:
+                drift = min((part["t"] - s for s in hits), key=abs)
+                if drift < -0.25:
+                    early.append(part["text"])
+                elif drift > 1.5:
+                    late.append(part["text"])
+        if foreign:
+            probs.append("Shows words that are not spoken in this sentence: " + ", ".join(dict.fromkeys(foreign)))
+        if early:
+            probs.append("Appears before it is spoken: " + ", ".join(dict.fromkeys(early)))
+        if late:
+            probs.append("Appears long after it is spoken: " + ", ".join(dict.fromkeys(late)))
+        if any(it["t0"] < r["t0"] - 0.06 or it["t0"] > r["t1"] for it in r["items"] if it["type"] != "punch"):
+            probs.append("Its pictures lie outside its start and stop time")
+        if r["t1"] - r["t0"] < 0.8:
+            probs.append(f"Visible for only {r['t1'] - r['t0']:.1f} s – hard to read")
+        nxt = next((x for x in live if x["w0"] > r["w0"]), None)
+        if nxt and r["t1"] > nxt["t0"] + 0.06 and "cutaway" not in (r["type"], nxt["type"]):
+            probs.append("Still visible when the next row starts – check that the texts do not collide")
+        if abs(dt) > 0.01:
+            probs.append(f"Moved by you: starts {abs(dt):.1f} s {'after' if dt > 0 else 'before'} the words are spoken")
+        out.append(probs)
+    return out
+
+
+def reanchor(plan: dict, words: list[dict], duration: float) -> list[str]:
+    """Check a plan against the transcript and repair what drifted: every row gets its start and its word times
+    from the spoken words again (her own shifts stay). Returns the ids of the rows that had to be corrected."""
+    before = {r.get("id"): (r.get("t0"), json.dumps(r.get("items"), sort_keys=True)) for r in plan["rows"]}
+    plan["rows"] = finish(plan["rows"], words, duration, builders.find_hook(words))
+    return [r["id"] for r in plan["rows"] if r["id"] in before and before[r["id"]][0] is not None
+            and (abs(before[r["id"]][0] - r["t0"]) > 0.03 or before[r["id"]][1] != json.dumps(r["items"], sort_keys=True))]
+
+
+def retime(plan: dict, words: list[dict], duration: float, rid: str, start: float | None = None,
+           end: float | None = None, snap: bool = False) -> dict:
+    """Her own start / stop for a row. Moving the start moves all its words with it (they keep their rhythm);
+    `snap` puts the row back on the spoken words and gives the stop time back to the rule."""
+    r = next((r for r in plan["rows"] if r["id"] == rid), None)
+    if r is None:
+        raise UserError("This row does not exist (any more).")
+    if r["type"] == "hook":
+        raise UserError("The hook always starts with the video – its times are fixed.")
+    if snap:
+        r.pop("dt", None)
+        r.pop("end", None)
+    spoken = words[r["w0"]]["s"]
+    if start is not None:
+        start = max(0.0, min(float(start), duration - 0.3))
+        r["dt"] = round(start - spoken, 2)
+        if abs(r["dt"]) < 0.02:
+            r.pop("dt")
+    if end is not None:
+        t0 = spoken + float(r.get("dt") or 0.0)
+        r["end"] = round(max(t0 + 0.3, min(float(end), duration + 0.05)), 2)
+    plan["rows"] = finish(plan["rows"], words, duration, builders.find_hook(words))
+    return plan
 
 
 def timeline(rows: list[dict], duration: float, hook_end: float | None) -> list[dict]:
@@ -436,6 +544,8 @@ def table(rows: list[dict]) -> list[dict]:
         out.append({"id": r["id"], "t0": r["t0"], "t1": r["t1"], "spoken": r["spoken"], "type": r["type"],
                     "variant": r["variant"], "effect": label + (" + punch-in" if r.get("punch") else ""),
                     "text": r.get("text", ""), "why": r["why"], "status": r.get("status", "proposed"),
+                    "screen": builders.screen_parts(r.get("items") or []) if r["type"] != "hook" else [],
+                    "flags": list(r.get("flags") or []), "moved": bool(r.get("dt")), "end_set": r.get("end") is not None,
                     "alts": [{**a, "label": effects.TYPES[a["type"]][1] + (f" · {a['variant']}" if a.get("variant") else "")}
                              for a in r.get("alts", [])]})
     return out

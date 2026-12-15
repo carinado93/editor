@@ -970,3 +970,174 @@ def test_preview_routes(data, monkeypatch):
     assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg"
     r = c.post(f"/api/projects/{pid}/gm1/preview", json={"focus": 3.0})
     assert r.status_code == 200 and PREVIEW_ASKED[-1] == 3.0
+
+
+# ---------------------------------------------------------------- start / stop of a row, word-accurate
+
+def test_rows_start_when_their_first_word_is_spoken_and_show_only_their_own_words(data):
+    ws = ex_words()
+    p = planner.plan(ws, 57.2, use_llm=False)
+    for a, b in zip(p["rows"], p["rows"][1:]):
+        assert b["t0"] == round(ws[b["w0"]]["s"], 2)                    # starts with its first word
+        assert a["t1"] == b["t0"]                                        # stays until the next row starts
+    assert all(r["flags"] == [] for r in p["rows"])                      # nothing from another sentence, nothing early
+    for r in p["rows"][1:]:
+        said = [w["w"].lower() for w in ws[r["w0"]:r["w1"] + 1]]
+        parts = builders.screen_parts(r["items"])
+        assert parts == sorted(parts, key=lambda x: x["t"]) and all(r["t0"] - 0.06 <= x["t"] <= r["t1"] for x in parts)
+        for x in parts:                                                  # each text pops when its first word is said
+            first = planner._tok(x["text"])[0]
+            if first.isdigit():
+                continue
+            times = [w["s"] for w in ws[r["w0"]:r["w1"] + 1] if planner._same(planner._tok(w["w"])[0], first)]
+            assert times and min(abs(x["t"] - t) for t in times) <= 1.5, (r["spoken"], x)
+        assert said
+
+
+def test_the_table_shows_the_words_in_spoken_order_and_marks_the_giant_one(data):
+    ws = [{"w": w, "s": 5.0 + i * 0.35, "e": 5.3 + i * 0.35, "seg": 0, "est": False}
+          for i, w in enumerate("the strong one the one who never says no".split())]
+    items = builders.build("giant_behind", "full", ws, 9.0, [1, 2], {})
+    parts = builders.screen_parts(items)
+    assert [x["t"] for x in parts] == sorted(x["t"] for x in parts)
+    big = [x["text"] for x in parts if x["big"]]
+    assert " ".join(big) == "STRONG ONE"                                 # the giant words, marked
+    text = builders.on_screen(items)
+    assert text.index("STRONG") < text.index("who") < text.index("never") < text.index("no")
+    low = text.lower().replace(" · ", " ")
+    assert low.count("one") == 2                                         # the second "one" is not swallowed any more
+    row = planner.table(planner.finish([planner._row(ws, 0, 8, "giant_behind", "full", "w", em=[1, 2])], ws, 10.0, None))[0]
+    assert [x["text"] for x in row["screen"] if x["big"]] == big
+
+
+def test_a_plan_whose_times_are_off_is_flagged_and_put_back_on_the_words(data):
+    ws = ex_words()
+    p = planner.plan(ws, 57.2, use_llm=False)
+    good = json.loads(json.dumps(p["rows"]))
+    # 1. a row drifted 3 s late (e.g. times from another timeline)
+    late = p["rows"][3]
+    late["t0"] += 3.0
+    def shift(v, d):
+        if isinstance(v, dict):
+            for k in list(v):
+                if k == "t" and isinstance(v[k], (int, float)):
+                    v[k] += d
+                elif k == "times":
+                    v[k] = [x + d for x in v[k]]
+                else:
+                    shift(v[k], d)
+        elif isinstance(v, list):
+            for x in v:
+                shift(x, d)
+    for it in late["items"]:
+        it["t0"] += 3.0; it["t1"] += 3.0
+        shift(it["params"], 3.0)
+    # 2. a row that shows the words of another sentence
+    wrong = p["rows"][6]
+    for it in wrong["items"]:
+        def swap_text(v):
+            if isinstance(v, dict):
+                for k in list(v):
+                    if k == "text" and isinstance(v[k], str) and v[k].strip():
+                        v[k] = "burnout"
+                    else:
+                        swap_text(v[k])
+            elif isinstance(v, list):
+                for x in v:
+                    swap_text(x)
+        swap_text(it["params"])
+    # 3. a row that pops up half a second before it is said
+    early = p["rows"][9]
+    for it in early["items"]:
+        it["t0"] -= 0.6
+        shift(it["params"], -0.6)
+    flags = planner.verify(p["rows"], ws, 57.2)
+    assert any("long after" in f for f in flags[3]) and any("not spoken in this sentence: burnout" in f for f in flags[6])
+    assert any("before it is spoken" in f for f in flags[9]) and any("outside its start" in f for f in flags[9])
+    assert all(f == [] for i, f in enumerate(flags) if i not in (2, 3, 6, 9)), flags
+    fixed = planner.reanchor(p, ws, 57.2)
+    assert set(fixed) == {good[3]["id"], good[6]["id"], good[9]["id"]}
+    assert [(r["t0"], r["t1"], r["items"]) for r in p["rows"]] == [(r["t0"], r["t1"], r["items"]) for r in good]
+    assert all(r["flags"] == [] for r in p["rows"])
+
+
+def test_her_own_start_and_stop_move_the_words_with_the_row_and_snap_brings_them_back(data, monkeypatch):
+    from editor_app.give_minute import preview
+    pid = project(data, monkeypatch)
+    store.make_plan(pid)
+    preview.update(pid, wait_for_jobs=False)
+    v = store.view(pid)
+    rows = v["plan"]["rows"]
+    i = len(rows) - 2                                                       # a late row: the start of the video stays
+    r, nxt = rows[i], rows[i + 1]
+    assert r["type"] != "hook" and r["t0"] == r["spoken_t0"] and not r["moved"] and not r["end_set"] and r["flags"] == [] and r["screen"]
+    with pytest.raises(UserError, match="hook"):
+        store.edit_time(pid, rows[0]["id"], start=1.0)
+    with pytest.raises(UserError):
+        store.edit_time(pid, "nope", start=1.0)
+
+    before = {x["text"]: x["t"] for x in r["screen"]}
+    store.edit_time(pid, r["id"], start=r["t0"] + 0.5)                     # half a second later
+    v2 = store.view(pid)
+    r2 = v2["plan"]["rows"][i]
+    assert r2["t0"] == pytest.approx(r["t0"] + 0.5, abs=0.011) and r2["moved"] and r2["spoken_t0"] == r["spoken_t0"]
+    assert all(x["t"] == pytest.approx(before[x["text"]] + 0.5, abs=0.02) for x in r2["screen"])   # same rhythm
+    assert r2["t1"] == nxt["t0"] and any("Moved by you" in f for f in r2["flags"])
+    assert v2["plan"]["rows"][i - 1]["t1"] == r2["t0"] if i > 1 else True   # the row before stays until this one starts
+    assert not v2["approved"] and PREVIEW_ASKED[-1] == pytest.approx(r2["t0"], abs=0.02)
+    pv = v2["preview"]
+    old = [k for k, w in enumerate(pv["windows"]) if not w["shown"]]
+    assert old and not pv["complete"]              # its parts are marked as old (which parts: see the key tests above)
+
+    store.edit_time(pid, r["id"], end=r2["t0"] + 1.0)                      # her own stop
+    r3 = store.view(pid)["plan"]["rows"][i]
+    assert r3["t1"] == pytest.approx(r2["t0"] + 1.0, abs=0.011) and r3["end_set"] and r3["t0"] == r2["t0"]
+    store.edit_time(pid, r["id"], end=nxt["t0"] + 0.8)                     # longer than the rule: overlap is said
+    r4 = store.view(pid)["plan"]["rows"][i]
+    assert r4["t1"] > nxt["t0"] and (any("Still visible when the next row starts" in f for f in r4["flags"]) or "cutaway" in (r4["type"], nxt["type"]))
+    store.edit_time(pid, r["id"], end=0.0)                                 # nonsense is clamped, never negative length
+    assert store.view(pid)["plan"]["rows"][i]["t1"] >= r2["t0"] + 0.3
+
+    store.edit_time(pid, r["id"], snap=True)                               # back on the spoken words
+    back = store.view(pid)["plan"]["rows"][i]
+    assert (back["t0"], back["t1"], back["moved"], back["end_set"], back["flags"]) == (r["t0"], r["t1"], False, False, [])
+    assert {x["text"]: x["t"] for x in back["screen"]} == before
+    assert preview.update(pid, wait_for_jobs=False)["rendered"] == 0 and store.view(pid)["preview"]["complete"]   # old pieces reused
+
+    cutstore_stale = __import__("editor_app.cutstore", fromlist=["x"])
+    cutstore_stale.set_time_cuts(pid, [[9.0, 10.0]])
+    with pytest.raises(UserError, match="cut of this video has changed"):
+        store.edit_time(pid, r["id"], start=2.0)
+
+    from fastapi.testclient import TestClient
+    from editor_app.main import app
+    store.make_plan(pid)
+    row = next(x for x in store.view(pid)["plan"]["rows"] if x["type"] != "hook")
+    c = TestClient(app)
+    out = c.put(f"/api/projects/{pid}/gm1/row/{row['id']}/time", json={"start": row["t0"] + 0.3}).json()
+    assert next(x for x in out["plan"]["rows"] if x["id"] == row["id"])["moved"]
+    out = c.put(f"/api/projects/{pid}/gm1/row/{row['id']}/time", json={"snap": True}).json()
+    assert not next(x for x in out["plan"]["rows"] if x["id"] == row["id"])["moved"]
+
+
+def test_moving_one_row_only_touches_the_preview_parts_around_it(data):
+    from editor_app.give_minute import preview
+    ws = ex_words()
+    p = planner.plan(ws, 57.2, use_llm=False)
+    hook_end = p["rows"][0]["t1"]
+    def keys():
+        return preview.keys(planner.timeline(p["rows"], 57.2, hook_end), "base", 57.2, 30.0)
+    k0 = keys()
+    i = next(k for k, r in enumerate(p["rows"]) if r["t0"] > 24 and r["t1"] < 40)
+    r, prev = p["rows"][i], p["rows"][i - 1]
+    old = (prev["t0"], r["t1"])
+    planner.retime(p, ws, 57.2, r["id"], start=r["t0"] + 0.4)
+    r = p["rows"][i]
+    changed = [k for k, (a, b) in enumerate(zip(k0, keys())) if a != b]
+    wins = preview.windows(57.2, 30.0)
+    assert changed and len(changed) <= 4 < len(wins)
+    for k in changed:                                  # all of them lie around the row before (new stop) and the row itself
+        a, b = wins[k][0] / 30.0, (wins[k][0] + wins[k][1]) / 30.0
+        assert b > old[0] - 4.0 and a < max(old[1], r["t1"]) + 4.0
+    planner.retime(p, ws, 57.2, r["id"], snap=True)
+    assert keys() == k0                                # back on the words = the old pieces fit again

@@ -108,6 +108,10 @@ def view(sid: str) -> dict:
         for r in rows:                                  # where the player jumps to / which picture shows the row best
             r["t1"] = round(min(r["t1"], dur), 2)
             r["still_t"] = round(max(r["t0"], r["t1"] - 0.12), 2)
+            src = next(x for x in plan["rows"] if x["id"] == r["id"])
+            ws = st["words"][src["w0"]:src["w1"] + 1] if st.get("words") else []
+            r["spoken_t0"] = round(ws[0]["s"], 2) if ws else r["t0"]       # when the words are really said
+            r["spoken_t1"] = round(ws[-1]["e"], 2) if ws else r["t1"]
         out["plan"] = {"rows": rows, "source": plan["source"], "notes": plan.get("notes", []),
                        "topic": plan.get("topic", ""), "llm": plan.get("llm"), "checks": planner.check(plan["rows"], dur, [h for h in planner.history() if h.get("sid") != sid]),
                        "menu": menu()}
@@ -226,6 +230,20 @@ def edit_row(sid: str, rid: str, action: str, typ: str = "", variant: str = "", 
     if action != "accept":                                # the pictures changed → the preview of that part is redone
         r = next((r for r in st["plan"]["rows"] if r["id"] == rid), None)
         preview.request(sid, r["t0"] if r else None)
+    return st
+
+
+def edit_time(sid: str, rid: str, start: float | None = None, end: float | None = None, snap: bool = False) -> dict:
+    """Her own start / stop time for a row (or back to the spoken words with snap). Only the preview parts that
+    this touches are made again."""
+    def fn(st):
+        plan = _need_plan(st)
+        _fresh(sid, st)
+        planner.retime(plan, st["words"], st["video"]["info"]["duration"], rid, start, end, snap)
+        _reset(st, plan=False)
+    st = update(sid, fn)
+    r = next((r for r in st["plan"]["rows"] if r["id"] == rid), None)
+    preview.request(sid, r["t0"] if r else None)
     return st
 
 
@@ -391,7 +409,12 @@ def make_plan(sid: str) -> None:
         raise UserError("The transcript of this project has too few words for an effect plan.")
     _set_job(sid, progress=0.88, message="Thinking about the effects …")
     plan = planner.plan(words, info["duration"], sid=sid)
-    plan["notes"] = plan.get("notes", []) + list(data.get("warnings") or [])
+    # whoever wrote the plan: every row is put on the spoken words again and checked against them
+    moved = planner.reanchor(plan, planner.correct(words), info["duration"])
+    flagged = sum(1 for r in plan["rows"] if r.get("flags"))
+    plan["notes"] = plan.get("notes", []) + list(data.get("warnings") or []) \
+        + ([f"{len(moved)} row(s) were put back on the spoken words."] if moved else []) \
+        + ([f"{flagged} row(s) do not fit the spoken words exactly – they are marked ⚠ in the table."] if flagged else [])
 
     def fn(s):
         s["words"] = planner.correct(words)

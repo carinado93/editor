@@ -205,7 +205,7 @@ def join(d: Path, parts: list[Path], audio: Path | None, out: Path) -> None:
     fsutil.replace(tmp, out)
 
 
-def clean(d: Path, base: str, current: list[str], keep_joined: list[str]) -> None:
+def clean(d: Path, base: str, current: list[str], keep_joined: list[str], keep: set | None = None) -> None:
     """Remove pieces of older cuts, all but the newest few versions of every window, and old joined files."""
     for f in d.glob("*"):
         try:
@@ -227,7 +227,8 @@ def clean(d: Path, base: str, current: list[str], keep_joined: list[str]) -> Non
         except ValueError:
             continue
         cur = current[i] if i < len(current) else ""
-        old = sorted([f for f in files if cur not in f.name], key=lambda f: f.stat().st_mtime, reverse=True)
+        old = sorted([f for f in files if cur not in f.name and not any(k in f.name for k in (keep or ()) if k != "plain")],
+                     key=lambda f: f.stat().st_mtime, reverse=True)
         for f in old[KEEP_OLD * (2 if i_name[0] == "s" else 1):]:
             try:
                 f.unlink()
@@ -369,19 +370,32 @@ def update(sid: str, wait_for_jobs: bool = True) -> dict:
             if not chunk_file(d, i, ks[i]).exists() and not plain_file(d, i, base).exists():
                 src = analysis.frames(video, W, H, start=max(0.0, (f0 - 0.5) / fps) if f0 else 0.0, n=n, src_fps=rate)
                 encode(src, W, H, rate, plain_file(d, i, base))
-        # 2. join when the joined file does not show the newest pieces
-        parts = [chunk_file(d, i, k) if chunk_file(d, i, k).exists() else plain_file(d, i, base) for i, k in enumerate(ks)]
-        shown = [k if chunk_file(d, i, k).exists() else "plain" for i, k in enumerate(ks)]
+        # 2. join when that shows more of the current plan than the joined file does. A window whose new piece is
+        #    not ready keeps the piece it had (the old look, marked as outdated in the UI), or the plain cut video.
         meta = _meta(d)
-        if meta.get("base") != base or meta.get("keys") != shown or not (d / str(meta.get("file"))).exists():
+        have = meta.get("base") == base and (d / str(meta.get("file"))).exists()
+        before = list(meta.get("keys") or []) if have else []
+        parts, shown = [], []
+        for i, k in enumerate(ks):
+            old = before[i] if i < len(before) else "plain"
+            if chunk_file(d, i, k).exists():
+                parts.append(chunk_file(d, i, k))
+                shown.append(k)
+            elif old != "plain" and chunk_file(d, i, old).exists():
+                parts.append(chunk_file(d, i, old))
+                shown.append(old)
+            else:
+                parts.append(plain_file(d, i, base))
+                shown.append("plain")
+        fresh = sum(1 for a, k in zip(shown, ks) if a == k)
+        if not have or fresh > sum(1 for a, k in zip(before, ks) if a == k) or len(before) != len(ks):
             version = int(meta.get("version", 0)) + 1
             out = d / f"pv_{version:05d}.mp4"
             join(d, parts, audio, out)
-            missing_now = [i for i, k in enumerate(shown) if k == "plain"]
             fsutil.write_text(d / "preview.json", json.dumps({
                 "base": base, "keys": shown, "file": out.name, "version": version,
-                "last_seconds": round(time.time() - t_start, 1) if not missing_now else meta.get("last_seconds")}))
-            clean(d, base, ks, [out.name, str(meta.get("file"))])
+                "last_seconds": round(time.time() - t_start, 1) if fresh == len(ks) else meta.get("last_seconds")}))
+            clean(d, base, ks, [out.name, str(meta.get("file"))], keep=set(shown))
             if first_join is None:
                 first_join = time.time() - t_start
         missing = [i for i, k in enumerate(ks) if not chunk_file(d, i, k).exists()]

@@ -493,29 +493,46 @@ def build(typ: str, variant: str | None, ws: list[dict], t1: float, em: list[int
     return BUILDERS.get(typ, b_wordpop)(ws, t1, em, o)
 
 
-def on_screen(items: list[dict]) -> str:
-    """The text a row puts on screen (for the plan table)."""
-    out: list[str] = []
+def screen_parts(items: list[dict]) -> list[dict]:
+    """What a row puts on screen, in the order it appears: [{"t", "text", "big"}]. `big` = the giant word behind
+    her. Nothing is dropped (a sentence with two "the" shows two "the")."""
+    out: list[dict] = []
+    seen: set = set()
 
-    def walk(v):
+    def add(t, txt, big=False):
+        txt = str(txt).strip()
+        if txt and txt != "\n" and (round(t, 2), txt) not in seen:
+            seen.add((round(t, 2), txt))
+            out.append({"t": round(float(t), 2), "text": txt, "big": big})
+
+    def walk(v, t, big):
         if isinstance(v, dict):
-            if isinstance(v.get("text"), str) and v["text"].strip() and v["text"] != "\n":
-                out.append(v["text"].strip())
+            tt = v.get("t") if isinstance(v.get("t"), (int, float)) else t
+            times = v.get("times") if isinstance(v.get("times"), list) and v.get("times") else None
+            if isinstance(v.get("text"), str):
+                parts = v["text"].split() if times and len(times) == len(v["text"].split()) else [v["text"]]
+                for k, part in enumerate(parts):
+                    add(times[min(k, len(times) - 1)] if times else tt, part, big)
             for k, x in v.items():
                 if k == "word" and isinstance(x, str):
-                    out.append(" ".join(x))
+                    add(tt, x, True)
                 elif k == "value":
-                    out.append(f"{x} {v.get('unit', '')}".strip())
-                elif k not in ("text", "unit"):
-                    walk(x)
+                    add(tt, f"{x} {v.get('unit', '')}", True)
+                elif k not in ("text", "unit", "times"):
+                    walk(x, tt, False)
         elif isinstance(v, list):
             for x in v:
-                walk(x)
+                walk(x, t, False)
     for it in items:
         if it["type"] in ("punch", "timer"):
             continue
-        walk(it["params"])
-    return " · ".join(dict.fromkeys(out))
+        walk(it["params"], it["t0"], it["type"] == "giant_behind")
+    return sorted(out, key=lambda p: p["t"])           # stable: same moment keeps the order of the layout
+
+
+def on_screen(items: list[dict]) -> str:
+    """The text a row puts on screen, in the order it appears (for the plan table)."""
+    return " · ".join(p["text"] for p in screen_parts(items))
 
 
 # ---------------------------------------------------------------- hook template (fixed for the series)
