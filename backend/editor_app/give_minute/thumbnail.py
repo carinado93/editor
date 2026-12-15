@@ -406,7 +406,8 @@ def _veil(W: int, H: int, lines: list[dict], x: float, side: str, person: Image.
     soft = 260 * U
     ramp = np.clip(1 - (cols - (x1 + 50 * U)) / soft, 0, 1) if side == "left" else np.clip(1 - ((x0 - 50 * U) - cols) / soft, 0, 1)
     ramp = ramp * ramp * (3 - 2 * ramp)
-    wide = person.filter(ImageFilter.MaxFilter(max(3, int(8 * U)) | 1)).filter(ImageFilter.GaussianBlur(10 * U))
+    small = person.resize((LW // 4, LH // 4), Image.BILINEAR).point(lambda v: 255 if v > 24 else 0)
+    wide = small.filter(ImageFilter.MaxFilter(11)).filter(ImageFilter.GaussianBlur(1.6)).resize((W, H), Image.BILINEAR)
     return ramp[None, :] * (1 - np.asarray(wide).astype(np.float32) / 255)
 
 

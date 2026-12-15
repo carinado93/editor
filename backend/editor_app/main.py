@@ -1787,6 +1787,21 @@ def tm_new():
     return thumbstore.load(thumbstore.new_own())
 
 
+@app.get("/api/thumbmaker/photos")
+def tm_photos(skip: str = ""):
+    """Photos she already used for a thumbnail (to pick again without uploading)."""
+    from . import thumbstore
+
+    return {"photos": thumbstore.photos(skip)}
+
+
+@app.get("/api/thumbmaker/photos/{src}/thumb")
+def tm_photo_thumb(src: str):
+    from . import thumbstore
+
+    return FileResponse(thumbstore.photo_thumb(src), media_type="image/jpeg")
+
+
 @app.get("/api/thumbmaker/{wid}")
 def tm_get(wid: str):
     from . import thumbstore
@@ -1828,6 +1843,33 @@ async def tm_photo_upload(wid: str, request: Request):
     except Exception:
         raise UserError("This file is not an image the app can read (please use JPG or PNG).")
     return thumbstore.set_photo(wid, img, "upload")
+
+
+class TmUseBody(BaseModel):
+    src: str = ""
+
+
+@app.post("/api/thumbmaker/{wid}/photo/use")
+def tm_photo_use(wid: str, body: TmUseBody):
+    from . import thumbstore
+
+    return thumbstore.use_photo(wid, body.src)
+
+
+@app.put("/api/thumbmaker/{wid}/gm1")
+def tm_gm1(wid: str, body: dict):
+    """The main design "Give me 1 minute": save the settings and draw the live preview (+ the small feed size)."""
+    from . import thumbstore
+
+    return thumbstore.gm1_render(wid, body or None)
+
+
+@app.post("/api/thumbmaker/{wid}/gm1/final")
+def tm_gm1_final(wid: str, body: dict):
+    """The finished JPG, 1920×1080, under 2 MB."""
+    from . import thumbstore
+
+    return thumbstore.gm1_render(wid, body or None, final=True)
 
 
 class TmFixBody(BaseModel):

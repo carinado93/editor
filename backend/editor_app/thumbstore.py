@@ -57,12 +57,13 @@ def load(wid: str) -> dict:
     st["has_video"] = _is_project(wid)
     st["cost"] = image_gen.cost_text(n=3)
     st["provider"] = image_gen.settings()["provider"]
+    st["gm1_hint"] = gm1_hint(wid)
     return st
 
 
 def _save(wid: str, st: dict) -> dict:
     with _lock:
-        keep = {k: v for k, v in st.items() if k not in ("wid", "has_video", "cost", "provider")}
+        keep = {k: v for k, v in st.items() if k not in ("wid", "has_video", "cost", "provider", "gm1_hint")}
         (wdir(wid) / "state.json").write_text(json.dumps(keep, ensure_ascii=False, indent=1), encoding="utf-8")
     return load(wid)
 
@@ -419,6 +420,153 @@ def zip_all(wid: str) -> bytes:
             if v.get("png"):
                 z.write(wdir(wid) / v["png"], f"thumbnail_{v['id']}.png")
     return buf.getvalue()
+
+
+# ---------------------------------------------------------------- "Give me 1 minute" – the main design
+
+GM1_PREVIEW_W = 1280
+
+
+def gm1_hint(wid: str) -> dict:
+    """Topic (and her promise line) from the project's Give-me-1-minute plan, to prefill the fields."""
+    if not _is_project(wid):
+        return {}
+    try:
+        f = projects.path(wid, "gm1") / "state.json"
+        if not f.exists():
+            return {}
+        g = json.loads(f.read_text(encoding="utf-8"))
+        topic = str((g.get("plan") or {}).get("topic") or "").strip().upper()
+        out = {"topic": topic} if topic else {}
+        if g.get("words"):
+            from .give_minute import builders, extras
+            lines = extras.promise_lines(g["words"], builders.find_hook(g["words"]))
+            if lines:
+                out["middle"] = " ".join(lines)
+        return out
+    except Exception:  # noqa: BLE001 – a hint only
+        return {}
+
+
+def gm1_render(wid: str, opts: dict | None = None, final: bool = False) -> dict:
+    """Live preview (1280 px + the 320 px feed size) or, with final, the JPG 1920×1080 under 2 MB.
+    The photo, her face and her mask come from step 1 (`set_photo`); the photo itself is never changed."""
+    from .give_minute import extras
+    from .give_minute import thumbnail as design
+    st = load(wid)
+    d = wdir(wid)
+    if not st.get("photo") or not (d / "photo.png").exists():
+        raise UserError("Please choose your photo first.")
+    saved = (st.get("gm1") or {}).get("opts")
+    if opts is None:
+        opts = saved or dict(st.get("gm1_hint") or {})
+    o = design.Options.from_dict(opts)
+    photo = Image.open(d / "photo.png").convert("RGB")
+    mask = Image.open(d / "mask.png").convert("L") if (d / "mask.png").exists() else None
+    if final and not o.topic.strip():
+        raise UserError("Please type your topic first (the big lilac word).")
+    res = design.compose(photo, o, face=st.get("photo_face"), mask=mask, width=design.LW * 2 if final else GM1_PREVIEW_W)
+    ts = int(time.time() * 1000)
+    g = dict(st.get("gm1") or {})
+    g["opts"] = {**o.__dict__, "side": o.side, "lighten": o.lighten}
+    g["info"] = res.info()
+    if final:
+        slug = re.sub(r"[^a-z0-9]+", "-", o.topic.lower()).strip("-") or "topic"
+        name = f"thumbnail-{slug}-{ts}.jpg"
+        for old in d.glob("thumbnail-*.jpg"):
+            old.unlink(missing_ok=True)
+        meta = extras.save_thumbnail(res.image, d / name)
+        g["final"] = {"file": name, **meta, "topic": o.topic}
+        try:
+            from . import outbox
+            outbox.save("thumbnails", d / name, f"{st.get('name', 'Thumbnail')} – give me 1 minute – {slug}.jpg",
+                        sub=st.get("name", "Thumbnail"))
+        except Exception:  # noqa: BLE001
+            pass
+    else:
+        for old in list(d.glob("gm1_preview_*.jpg")) + list(d.glob("gm1_small_*.jpg")):
+            old.unlink(missing_ok=True)
+        res.image.save(d / f"gm1_preview_{ts}.jpg", "JPEG", quality=88)
+        res.small().save(d / f"gm1_small_{ts}.jpg", "JPEG", quality=88)
+        g.update(preview=f"gm1_preview_{ts}.jpg", small=f"gm1_small_{ts}.jpg")
+        g.pop("final", None)                     # the picture changed – the old download no longer fits
+    st["gm1"] = g
+    return _save(wid, st)
+
+
+# ---------------------------------------------------------------- photos she used before
+
+def _photo_sources() -> list[tuple[str, Path, str]]:
+    """(source id, photo file, label) of every photo she already used for a thumbnail, newest first."""
+    out = []
+    for f in OWN.glob("own-*/photo.png"):
+        out.append((f.parent.name, f, "Thumbnail"))
+    for f in projects.PROJECTS_DIR.glob("*/thumbmaker/photo.png"):
+        out.append((f.parent.parent.name, f, ""))
+    for f in projects.PROJECTS_DIR.glob("*/gm1/photo.*"):
+        if f.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp"):
+            out.append(("gm1_" + f.parent.parent.name, f, ""))
+    out.sort(key=lambda x: -x[1].stat().st_mtime)
+    return out
+
+
+def photos(skip: str = "") -> list[dict]:
+    seen, out = set(), []
+    for src, f, label in _photo_sources():
+        if src == skip:
+            continue
+        key = (f.stat().st_size, f.suffix)
+        if key in seen:                           # the same photo copied into several thumbnails
+            continue
+        seen.add(key)
+        if not label:
+            try:
+                label = projects.load(src.removeprefix("gm1_"))["name"]
+            except Exception:  # noqa: BLE001
+                label = "Project"
+        out.append({"src": src, "name": label})
+        if len(out) >= 18:
+            break
+    return out
+
+
+def _photo_source(src: str) -> Path:
+    if re.fullmatch(r"[\w-]+", src or ""):
+        for s, f, _ in _photo_sources():
+            if s == src:
+                return f
+    raise UserError("This photo was not found any more.")
+
+
+def photo_thumb(src: str) -> Path:
+    f = _photo_source(src)
+    t = f.parent / "photo_thumb.jpg"
+    if not t.exists() or t.stat().st_mtime < f.stat().st_mtime:
+        img = ImageOps.exif_transpose(Image.open(f)).convert("RGB")
+        img.thumbnail((360, 360))
+        img.save(t, "JPEG", quality=82)
+    return t
+
+
+def use_photo(wid: str, src: str) -> dict:
+    """Take a photo she used before. From another thumbnail the cut-out comes along (no waiting)."""
+    import shutil
+    f = _photo_source(src)
+    if src.startswith("gm1_"):
+        return set_photo(wid, Image.open(f), "used before")
+    d, other = wdir(wid), f.parent
+    ost = json.loads((other / "state.json").read_text(encoding="utf-8")) if (other / "state.json").exists() else {}
+    if not ost.get("cutout") or not (other / "cut.png").exists():
+        return set_photo(wid, Image.open(f), "used before")
+    for name in ("photo.png", "cut.png", "mask.png", "mask_auto.png", "photo_clean.png"):
+        (d / name).unlink(missing_ok=True)
+        if (other / name).exists():
+            shutil.copyfile(other / name, d / name)
+    st = load(wid)
+    for k in ("photo", "cutout", "face", "cut_box", "photo_face", "cut_report", "cut_warnings"):
+        st[k] = ost.get(k)
+    st.update(photo_source="used before", photo_v=int(time.time()))
+    return _save(wid, st)
 
 
 _ = asdict  # (für spätere Exporte)
