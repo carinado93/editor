@@ -488,3 +488,11 @@ All drawn from scratch in Carina's colours/fonts – no CapCut assets (templates
   only postponed when the silence runs through the whole word.
 - `silence.py` VERSION 3: a sound without any voiced part (breath, rustle, click) is not speech, even when loud.
 - Check on the real-speech sample: every pause between sentences is shortened; speech the recogniser missed stays.
+
+### 2026-12-15 – Pauses with a sigh / sound stayed in (her screenshots of the real project)
+- Her decision: where the transcript has no word, the whole pause is shortened, also with a sigh, breath or other
+  sound in it. `cuts.timeline`: a word-time gap above the tempo limit is cut by the old rule again; the sound map
+  only moves the cut edges (`_voice_edges`, at most 0.4 s) so a word's tail/onset stays. The sound map alone decides
+  only for stretched words (gap by word times below the limit).
+- "Sounds without words" are cut again whatever their length (the 0.7 s limit from the earlier change is gone).
+- Consequence: quiet speech the recogniser missed inside such a pause is cut too; she can keep a pause with its chip.

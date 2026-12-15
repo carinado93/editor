@@ -169,20 +169,19 @@ def test_one_second_pause_inside_a_stretched_word_is_shortened():
     assert round(ev["old_duration"] - ev["new_duration"], 2) >= 0.6
 
 
-def test_quiet_untranscribed_speech_in_a_gap_is_not_cut_through():
+def test_sigh_in_a_pause_goes_out_with_the_pause():
+    # her feedback 15 Dec: a pause where she says no word (sighs, looks at the screen) must be cut completely,
+    # also when there is a sound in it. Only the edges follow the sound; she can keep a pause with its chip.
     words = [{"w": "carrying", "s": 0.5, "e": 1.0, "p": 0.9}, {"w": "too", "s": 3.0, "e": 3.3, "p": 0.9},
              {"w": "much", "s": 3.35, "e": 3.65, "p": 0.9}]
     audio = room(4.5)
     voice(audio, 0.5, 1.0, 0.3)
-    voice(audio, 1.7, 2.2, 0.02)       # said quietly (23 dB below her normal voice), not in the transcript
+    voice(audio, 1.7, 2.2, 0.05)       # a voiced sigh in the middle of the pause, not in the transcript
     voice(audio, 3.0, 3.65, 0.3)
-    t = transcript(words)
-    old = run(t)                                         # by word times the whole 2 s gap was cut
-    assert removed(old, 1.7, 2.2) > 0.4
-    ev = run(t, silences=silence.analyse_audio(audio, words))
-    assert removed(ev, 1.7, 2.2) == 0                    # the quiet words stay complete
-    assert removed(ev, 1.0, 1.7) >= 0.2 and removed(ev, 2.2, 3.0) >= 0.3   # only the silence around them is trimmed
+    ev = run(transcript(words), silences=silence.analyse_audio(audio, words))
+    assert removed(ev, 1.3, 2.7) > 1.3
     assert removed(ev, 0.5, 1.0) == 0 and removed(ev, 3.0, 3.65) == 0
+    assert 0.2 <= ev["keep"][1][0] - ev["keep"][0][1] or len(ev["keep"]) == 2
 
 
 def test_breathing_in_a_pause_counts_as_silence():

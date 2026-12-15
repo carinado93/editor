@@ -398,6 +398,33 @@ def _quiet_between(quiet: list[list[float]], lo: float, hi: float, longer_than: 
     return out
 
 
+EDGE_MAX = 0.4      # so weit darf der Ton eine Schnittkante höchstens verschieben
+
+
+def _voice_edges(quiet: list[list[float]], wa: dict, wb: dict) -> tuple[float, float]:
+    """Kanten einer Pause zwischen zwei Wörtern nach dem Ton nachstellen: Klingt Wort a noch nach dessen gemeldetem
+    Ende (oder Wort b schon vor dessen Anfang), bleibt das dran. Liegt die Kante schon in der Stille (gedehntes oder
+    zu früh gemeldetes Wort), rückt sie bis an die Stimme – nie in den Kern eines Worts. Laute mitten in der Pause
+    (Seufzen) bleiben draußen."""
+    cs, ce = wa["e"], wb["s"]
+    inside = [q for q in quiet if q[1] > cs - EDGE_MAX and q[0] < ce + EDGE_MAX]
+    if not inside:
+        return cs, ce
+    first = next((q for q in inside if q[1] > cs), None)
+    if first:
+        if first[0] <= cs:                                   # Ende von a liegt schon in der Stille
+            cs = max(first[0], min(wa["e"], wa["s"] + WORD_CORE), cs - EDGE_MAX)
+        elif first[0] - cs <= EDGE_MAX:                      # a klingt noch nach
+            cs = first[0]
+    last = next((q for q in reversed(inside) if q[0] < ce), None)
+    if last:
+        if last[1] >= ce:                                    # Anfang von b liegt noch in der Stille
+            ce = min(last[1], max(wb["s"], wb["e"] - WORD_CORE), ce + EDGE_MAX)
+        elif ce - last[1] <= EDGE_MAX:                       # b beginnt schon früher
+            ce = last[1]
+    return (cs, ce) if ce > cs else (wa["e"], wb["s"])
+
+
 def timeline(words: list[dict], flags: list[str | None], duration: float, tempo: str = "normal",
              pause_keep: list[int] | None = None, noises: list[dict] | None = None,
              silences: dict | None = None) -> dict:
@@ -450,16 +477,14 @@ def timeline(words: list[dict], flags: list[str | None], duration: float, tempo:
         wa, wb = words[a], words[b]
         gap = wb["s"] - wa["e"]
         removed_between = b != a + 1
-        loud = [n for n in noise_list if wa["e"] <= n["start"] and n["end"] <= wb["s"]
-                and (quiet is None or n["end"] - n["start"] <= MAX_NOISE)]
+        loud = [n for n in noise_list if wa["e"] <= n["start"] and n["end"] <= wb["s"]]
         has_noise = bool(loud) and a not in pause_keep
         if quiet is not None and not removed_between and not has_noise:
-            # Der Ton entscheidet: nur wirklich stille Stellen kürzen, alles Hörbare dazwischen bleibt
-            runs = [] if a in pause_keep else silent_runs(a, b)
-            # Der Ton zeigt in der ganzen Pause keine einzige stille Stelle (Musik, Rauschen, Hall): dann taugt die
-            # Stille-Karte hier nicht – es gilt die Regel nach Wort-Zeiten wie früher (nie schlechter als vorher)
-            distrust = (not runs and a not in pause_keep and gap > max_pause
-                        and not _quiet_between(quiet, wa["e"], wb["s"], 0.0))
+            runs = [] if a in pause_keep or gap > max_pause else silent_runs(a, b)
+            # Sagen die Wort-Zeiten "Pause" (kein Wort im Transkript), wird die ganze Pause gekürzt wie früher –
+            # auch mit Seufzen, Atmen oder Geräusch darin (ihr Wunsch 15.12.2026). Der Ton verschiebt dann nur die
+            # Schnittkanten (siehe unten). Die Stille-Karte allein entscheidet nur bei gedehnten Wörtern.
+            distrust = gap > max_pause and a not in pause_keep
             if not distrust:
                 if not runs:
                     continue
@@ -501,8 +526,11 @@ def timeline(words: list[dict], flags: list[str | None], duration: float, tempo:
             before = min(before, max(0.02, wb["s"] - loud[-1]["end"] - 0.03))
         # Ein Schnitt beginnt nie vor dem Ende eines behaltenen Worts und endet nie nach dem Anfang des nächsten
         after, before = max(after, 0.0), max(before, 0.0)
-        segs.append([cur_start, wa["e"] + after])
-        cur_start = max(wb["s"] - before, wa["e"] + after) if gap >= 0 else wb["s"]
+        cs, ce = wa["e"], wb["s"]
+        if quiet is not None and not removed_between and not has_noise and gap > 0:
+            cs, ce = _voice_edges(quiet, wa, wb)
+        segs.append([cur_start, cs + after])
+        cur_start = max(ce - before, cs + after) if gap >= 0 else wb["s"]
     # Pausen, die behalten werden sollen, trotzdem anzeigen
     for a in sorted(pause_keep):
         if a in kept and a + 1 < len(words) and flags[a + 1] is None:
