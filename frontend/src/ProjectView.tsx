@@ -640,23 +640,11 @@ export function ProjectView({ id }: { id: string }) {
                 <input type="checkbox" checked={preview} onChange={(e) => setPreview(e.target.checked)} /> Play preview with cuts
                 <span className="muted"> · {preview ? `${formatTime(newTime)} / ${formatTime(newDur)}` : `${formatTime(time)} / ${formatTime(duration)}`}</span>
               </label>
-              <CutTimeline cuts={cuts!} duration={duration} time={time} fps={project.info?.fps ?? 25} keep={keep}
-                removed={removed.filter((r) => !r.range)} busy={busy} canUndo={!!cuts?.can_undo}
+              <CutTimeline id={id} cuts={cuts!} duration={duration} time={time} fps={project.info?.fps ?? 25} keep={keep}
+                removed={removed} busy={busy} run={run} stripV={project.preview_v}
                 onSeek={(t) => { if (video.current) { video.current.pause(); video.current.currentTime = Math.max(0, Math.min(duration, t)); } }}
-                onCommit={(ranges) => void run(() => api.timeCuts(id, ranges))}
-                onUndo={() => void run(() => api.undo(id))} onTouch={() => setSel(null)}>
-                {fxItems.length > 0 && (
-                  <div className="fx-track" title="Your effects – click one to edit it" style={{ height: 6 + 14 * fxLanes.n }}>
-                    {fxItems.map((o) => (
-                      <button key={o.id} className={`fx-block ${o.id === liveFx?.id ? "now" : ""}`}
-                        style={{ left: `${(o.start / duration) * 100}%`, width: `max(6px, ${((o.end - o.start) / duration) * 100}%)`, top: 3 + 14 * (fxLanes.lane[o.id] ?? 0) }}
-                        title={`${o.type} · ${formatTime(o.start)}`}
-                        onClick={() => { setPanel("effects"); seek(o.start, false); window.dispatchEvent(new CustomEvent("cc-select-fx", { detail: o.id })); }} />
-                    ))}
-                    <span className="playhead" style={{ left: `${(time / duration) * 100}%` }} />
-                  </div>
-                )}
-              </CutTimeline>
+                onTouch={() => setSel(null)} fx={fxItems.map((o) => ({ id: o.id, start: o.start, end: o.end, type: o.type ?? "", lane: fxLanes.lane[o.id] ?? 0 }))} fxNow={liveFx?.id}
+                onFx={(fid, start) => { setPanel("effects"); seek(start, false); window.dispatchEvent(new CustomEvent("cc-select-fx", { detail: fid })); }} />
               <div className="rm-legend small">
                 {([["pause", "Pauses"], ["slip", "Slips / retakes"], ["gaze", "No eye contact"], ["filler", "Filler words"], ["manual", "Removed by you"]] as const)
                   .filter(([k]) => removedSum(k) > 0).map(([k, label]) => (

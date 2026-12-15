@@ -2594,3 +2594,95 @@ body.demo * { scroll-behavior: smooth; }
   .gm1-result { grid-template-columns: 1fr; }
   .gm1-stills { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
 }
+/* ---------- CapCut-style cut timeline (Dec 2026): dark panel, icon toolbar, ruler + playhead, clip track with
+   filmstrip and waveform. Lilac is the accent. (The older .ctl-* rules above are no longer used.) */
+.cct { margin-top: 8px; flex: 0 0 auto; min-width: 0; background: #1b1a20; color: #e8e3f1; border: 1px solid #2e2b38;
+  border-radius: 12px; overflow: hidden; font-size: 12.5px; user-select: none; -webkit-user-select: none; }
+.cct-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 5px 8px; background: #25232c;
+  border-bottom: 1px solid #0e0d11; }
+.cct-tools { display: flex; align-items: center; gap: 2px; }
+.cct-btn { width: 30px; height: 28px; display: inline-grid; place-items: center; padding: 0; border: 0; border-radius: 6px;
+  background: transparent; color: #e8e3f1; cursor: pointer; }
+.cct-btn:hover:not(:disabled) { background: #3b3747; color: #fff; }
+.cct-btn:focus-visible, .cct-seg button:focus-visible, .cct-pop:focus-visible { outline: 2px solid #b79ce0; outline-offset: 1px; }
+.cct-btn:disabled { opacity: .3; cursor: default; }
+.cct-btn.sm { width: 22px; font-size: 17px; line-height: 1; }
+.cct-sep { width: 1px; height: 18px; background: #403c4c; margin: 0 5px; }
+.cct-now { margin: 0 auto; color: #9d96ad; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cct-now strong { color: #d7c6f5; font-weight: 600; }
+.cct-right { display: flex; align-items: center; gap: 10px; }
+.cct-seg { display: inline-flex; padding: 2px; border-radius: 7px; background: #141318; }
+.cct-seg button { border: 0; background: transparent; color: #a9a2b8; font-size: 12px; padding: 3px 10px; border-radius: 5px; cursor: pointer; }
+.cct-seg button:hover { color: #fff; }
+.cct-seg button.on { background: #8f6fc9; color: #fff; font-weight: 600; }
+.cct-zoom { display: inline-flex; align-items: center; gap: 2px; }
+.cct-zoom input[type=range] { width: 92px; accent-color: #b79ce0; margin: 0 2px; }
+
+.cct-scroll { overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: #4c4759 #1b1a20; }
+.cct-inner { position: relative; min-width: 100%; padding-bottom: 6px; touch-action: pan-y; }
+.cct-ruler { position: relative; height: 24px; overflow: hidden; cursor: pointer; border-bottom: 1px solid #2b2933; }
+.cct-ruler .tick { position: absolute; bottom: 0; width: 1px; height: 5px; background: #4b4758; pointer-events: none; }
+.cct-ruler .tick.major { height: 9px; background: #7d7790; }
+.cct-ruler .tick i { position: absolute; bottom: 8px; left: 4px; font-style: normal; font-size: 10.5px; color: #a9a2b8;
+  white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cct-track { position: relative; margin-top: 6px; background: #121116; }
+.cct-clip { position: absolute; top: 0; bottom: 0; cursor: pointer; }
+.cct-clip.keep { background: #33284f; }
+.cct-clip.gone { background: #1e1c25; }
+.cct-film { position: absolute; left: 0; right: 0; top: 0; height: 50px; overflow: hidden; background: #2a2440; pointer-events: none; }
+.cct-film i { position: absolute; top: 0; height: 50px; background-image: var(--cct-sprite); background-size: var(--cct-size);
+  background-repeat: no-repeat; }
+.cct-clip::after { content: ""; position: absolute; inset: 0; border-left: 1px solid #121116; border-right: 1px solid #121116;
+  border-radius: 3px; pointer-events: none; }
+.cct-clip.keep:hover::after { box-shadow: inset 0 0 0 1px rgba(215, 198, 245, .75); }
+.cct-clip.gone:hover::after { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .5); }
+.cct-clip.sel::after { z-index: 3; border: 2px solid #fff; box-shadow: 0 0 0 1px #b79ce0, inset 0 0 0 1px #b79ce0; }
+.cct-clip.gone .cct-film { opacity: .3; filter: grayscale(1); }
+.cct-tint { position: absolute; inset: 0; opacity: .2; pointer-events: none; }
+.cct-hatch { position: absolute; inset: 0; opacity: .9; pointer-events: none;
+  -webkit-mask-image: repeating-linear-gradient(135deg, #000 0 3px, transparent 3px 9px);
+  mask-image: repeating-linear-gradient(135deg, #000 0 3px, transparent 3px 9px); }
+.cct-label { position: absolute; left: 7px; top: 5px; z-index: 1; padding: 2px 5px; border-radius: 4px; font-size: 10.5px; line-height: 1.1;
+  background: rgba(18, 17, 22, .74); color: #fff; white-space: nowrap; pointer-events: none; font-variant-numeric: tabular-nums; }
+.cct-edge { position: absolute; top: 0; bottom: 0; width: 10px; z-index: 4; cursor: ew-resize; }
+.cct-edge.l { left: 0; }
+.cct-edge.r { right: 0; }
+.cct-edge.l.out { left: -5px; }
+.cct-edge.r.out { right: -5px; }
+.cct-edge::after { content: ""; position: absolute; top: 0; bottom: 0; width: 7px; opacity: 0;
+  background: linear-gradient(90deg, #fff 0 3px, #6a4c9c 3px 4px, #fff 4px); }
+.cct-edge.l::after { right: 3px; border-radius: 3px 0 0 3px; }
+.cct-edge.r::after { left: 3px; border-radius: 0 3px 3px 0; }
+.cct-edge:hover::after { opacity: .8; }
+.cct-clip.sel .cct-edge::after { opacity: 1; }
+.cct-edge.on::after { background: linear-gradient(90deg, #cdb6f5 0 3px, #3a2862 3px 4px, #cdb6f5 4px); }
+.cct-wave { position: absolute; bottom: 0; z-index: 1; pointer-events: none; }
+.cct-pop { position: absolute; top: 9px; z-index: 5; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 5px;
+  padding: 4px 11px 4px 7px; border: 0; border-radius: 999px; background: #cdb6f5; color: #1b1a20; font-weight: 600; white-space: nowrap;
+  cursor: pointer; box-shadow: 0 2px 10px rgba(0, 0, 0, .55); }
+.cct-pop:hover:not(:disabled) { background: #fff; }
+.cct-fx { position: relative; margin-top: 4px; background: #141318; }
+.cct-fx-block { position: absolute; height: 11px; padding: 0; border: 0; border-radius: 4px; background: #8f6fc9; cursor: pointer; }
+.cct-fx-block:hover, .cct-fx-block.now { background: #d7c6f5; }
+.cct-playhead { position: absolute; left: 0; top: 0; bottom: 0; width: 0; z-index: 6; pointer-events: none; will-change: transform; }
+.cct-playhead::before { content: ""; position: absolute; left: -1px; top: 12px; bottom: 0; width: 2px; background: #fff;
+  box-shadow: 0 0 2px rgba(0, 0, 0, .9); }
+.cct-playhead i { position: absolute; left: -7px; top: 3px; width: 14px; height: 17px; background: #fff; pointer-events: auto;
+  cursor: ew-resize; clip-path: polygon(0 0, 100% 0, 100% 58%, 50% 100%, 0 58%); border-radius: 3px; }
+.cct-tip { position: absolute; top: 2px; z-index: 7; transform: translateX(-50%); padding: 2px 8px; border-radius: 6px; background: #fff;
+  color: #1b1a20; font-weight: 600; white-space: nowrap; pointer-events: none; font-variant-numeric: tabular-nums;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .5); }
+.cct-tip em { font-style: normal; font-weight: 500; color: #6a4c9c; margin-left: 7px; }
+.cct-info { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 30px; padding: 4px 10px;
+  background: #25232c; border-top: 1px solid #0e0d11; color: #dcd6e8; }
+.cct-info strong { color: #fff; font-weight: 600; }
+.cct-dim { color: #9d96ad; }
+.cct-hint { color: #f2c14e; }
+.cct kbd { background: #3b3747; border: 0; color: #fff; border-radius: 4px; padding: 0 5px; font-size: 11px; }
+.cct-time { width: 98px; padding: 2px 6px; border: 1px solid #8f6fc9; border-radius: 6px; background: #141318; color: #fff;
+  font: inherit; font-variant-numeric: tabular-nums; text-align: center; user-select: text; -webkit-user-select: text; }
+.cct-time:focus { outline: 2px solid #b79ce0; outline-offset: 0; }
+.cct-link { padding: 0; border: 0; background: transparent; color: #d7c6f5; text-decoration: underline; cursor: pointer; }
+.cct-link:disabled { opacity: .5; cursor: default; }
+/* the taller timeline needs room under the player: the video gives some of its height */
+.cc-workspace .player:has(.cct) video { max-height: max(180px, calc(100vh - 490px)); }
