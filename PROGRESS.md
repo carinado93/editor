@@ -496,3 +496,10 @@ All drawn from scratch in Carina's colours/fonts – no CapCut assets (templates
   only for stretched words (gap by word times below the limit).
 - "Sounds without words" are cut again whatever their length (the 0.7 s limit from the earlier change is gone).
 - Consequence: quiet speech the recogniser missed inside such a pause is cut too; she can keep a pause with its chip.
+
+### 2026-12-15 – "Pick" heard as "ick"; pause swallowed by a stretched word
+- `cuts.timeline`: when the sound sets a cut edge at the voiced part, 0.14 s of air stays for unvoiced onsets/offsets
+  (`ONSET_AIR`); after a mid-sentence pause at least 0.10 s stays before the next word (was 0.05).
+- A word with an implausibly long time (> 0.35 s + 0.09 s per letter) has swallowed a pause: the silent parts inside it
+  are cut as one pause, also with a sigh between them (`stretched` in `silent_runs`).
+- Tested with synthetic sound only; not checked on her real project.

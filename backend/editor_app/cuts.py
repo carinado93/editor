@@ -381,6 +381,7 @@ def word_cut_flags(n: int, detections: list[dict], manual: dict) -> list[str | N
 SHORT_WORD = 0.20   # so kurze Wörter ("and", "I", "a") haben oft ungenaue Zeiten …
 SHORT_AIR = 0.12    # … und bekommen deshalb neben einem Schnitt mindestens so viel Luft
 WORD_CORE = 0.35    # die ersten/letzten 0,35 s eines Worts werden nie als Stille gekürzt (gedehnte Wort-Zeiten)
+ONSET_AIR = 0.14    # Luft für stimmlose An-/Auslaute, wenn eine Kante nach dem Ton gesetzt wurde
 QUIET_AIR = 0.08    # so viel Stille bleibt am Rand jeder gekürzten Stelle mindestens (Anlaut/Ausklang)
 MAX_NOISE = 0.70    # längere "Laute" zwischen Wörtern sind eher leise Wörter, die im Transkript fehlen → bleiben
 
@@ -449,6 +450,9 @@ def timeline(words: list[dict], flags: list[str | None], duration: float, tempo:
     def short(w: dict) -> bool:
         return w["e"] - w["s"] < SHORT_WORD
 
+    def stretched(w: dict) -> bool:
+        return w["e"] - w["s"] > 0.35 + 0.09 * len(w["w"])   # so lange spricht niemand an einem Wort
+
     def silent_runs(a: int, b: int) -> list[tuple[float, float]]:
         """Echte Stille zwischen den Nachbarwörtern a und b (darf in ein gedehntes Wort reichen, nie in dessen Kern)."""
         wa, wb = words[a], words[b]
@@ -456,8 +460,13 @@ def timeline(words: list[dict], flags: list[str | None], duration: float, tempo:
         hi = max(wb["s"], wb["e"] - WORD_CORE)
         # Sagen schon die Wort-Zeiten "Pause" (wie früher), wird jede stille Stelle darin auf das Ziel gekürzt –
         # auch wenn ein Knacken oder Atmen die Stille in kürzere Stücke teilt
-        limit = target if wb["s"] - wa["e"] > max_pause else max_pause
-        runs = _quiet_between(quiet or [], lo, hi, limit)
+        runs = _quiet_between(quiet or [], lo, hi, max_pause)
+        if stretched(wa) or stretched(wb):
+            # Ein Wort mit viel zu langer Zeit hat die Pause "geschluckt". Das echte Wort liegt im Kern (Anfang von
+            # a / Ende von b); was zwischen den stillen Stellen klingt, ist Seufzen/Geräusch → als eine Pause kürzen
+            parts = _quiet_between(quiet or [], lo, hi, 0.15)
+            if parts and parts[-1][1] - parts[0][0] > max_pause:
+                runs = [(parts[0][0], parts[-1][1])]
         # Die Stille läuft durch das (gedehnte) Wort b hindurch weiter: erst beim nächsten Wortpaar kürzen,
         # sonst bliebe an der Wortgrenze doppelt Luft stehen
         if runs and runs[-1][1] >= hi - 1e-6 and wb["e"] - wb["s"] > WORD_CORE and b + 1 < len(words) \
@@ -495,6 +504,8 @@ def timeline(words: list[dict], flags: list[str | None], duration: float, tempo:
                     if qe - qs > 1.5 and not ends_clause(wa["w"]):
                         half = min(half, QUIET_AIR)  # lange Denkpause mitten im Satz: fast ganz zu
                     after, before = half, half
+                    after, before = (max(after, min(ONSET_AIR, (qe - qs) / 2)),
+                                     max(before, min(ONSET_AIR, (qe - qs) / 2)))
                     if n_run == 0 and short(wa):
                         after = max(after, min(SHORT_AIR, (qe - qs) / 2))
                     if n_run == len(runs) - 1 and short(wb):
@@ -511,6 +522,8 @@ def timeline(words: list[dict], flags: list[str | None], duration: float, tempo:
         if not removed_between and gap > 1.5 and not ends_clause(wa["w"]):
             half = min(half, 0.05)  # lange Denkpause mitten im Satz ("Ich … bin Carina"): fast ganz zu
         after, before = half, half
+        if not removed_between:
+            before = max(before, min(0.10, max(gap, 0) / 2))   # Anlaut ("P" in "Pick") nie abschneiden
         # Kurze Wörter ("and") haben oft ungenaue Zeiten: neben einem Schnitt mehr Luft lassen
         if short(wa):
             after = max(after, min(SHORT_AIR, max(gap, 0) / 2))
@@ -529,6 +542,10 @@ def timeline(words: list[dict], flags: list[str | None], duration: float, tempo:
         cs, ce = wa["e"], wb["s"]
         if quiet is not None and not removed_between and not has_noise and gap > 0:
             cs, ce = _voice_edges(quiet, wa, wb)
+            # Die Kante liegt jetzt an der klingenden Stimme: stimmlose Laute davor/danach ("P" in "Pick", "t", "s")
+            # brauchen Luft, sonst hört man nur "ick"
+            room_ = max(0.0, ce - cs)
+            after, before = max(after, min(ONSET_AIR, room_ / 2)), max(before, min(ONSET_AIR, room_ / 2))
         segs.append([cur_start, cs + after])
         cur_start = max(ce - before, cs + after) if gap >= 0 else wb["s"]
     # Pausen, die behalten werden sollen, trotzdem anzeigen

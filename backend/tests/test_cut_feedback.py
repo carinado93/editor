@@ -382,3 +382,28 @@ def test_a_loud_breath_in_a_pause_is_not_speech():
     audio[int(2.0 * SR):int(2.0 * SR) + n] += (np.random.default_rng(3).normal(0, 0.03, n) * np.hanning(n)).astype(np.float32)
     ev = run(transcript(words), silences=silence.analyse_audio(audio, words))
     assert removed(ev, 1.3, 3.7) > 2.2
+
+
+def test_unvoiced_onset_of_pick_stays_after_a_long_pause():
+    # "Pick": the P is a silent closure + short burst, the voice sets in ~0.1 s later. The cut must not end at the vowel.
+    words = [{"w": "everything", "s": 0.5, "e": 1.0, "p": 0.9}, {"w": "Pick", "s": 3.0, "e": 3.4, "p": 0.9},
+             {"w": "one.", "s": 3.45, "e": 3.8, "p": 0.9}]
+    audio = room(4.5)
+    voice(audio, 0.5, 1.0, 0.3)
+    voice(audio, 3.12, 3.8, 0.3)        # vowel starts 0.12 s after the reported word start; the P lies before it
+    ev = run(transcript(words), silences=silence.analyse_audio(audio, words))
+    assert removed(ev, 3.0, 3.8) == 0
+    assert removed(ev, 1.3, 2.7) > 1.3
+
+
+def test_pause_swallowed_by_a_stretched_word_is_cut_even_with_a_sigh_in_it():
+    # "walk in. You sit": the recogniser stretches "in." over the pause, so there is no gap by word times
+    words = [{"w": "walk", "s": 0.5, "e": 0.8, "p": 0.9}, {"w": "in.", "s": 0.8, "e": 2.9, "p": 0.9},
+             {"w": "You", "s": 2.95, "e": 3.2, "p": 0.9}, {"w": "sit", "s": 3.2, "e": 3.5, "p": 0.9}]
+    audio = room(4.2)
+    voice(audio, 0.5, 1.05, 0.3)
+    voice(audio, 1.7, 2.0, 0.05)        # sigh inside the swallowed pause
+    voice(audio, 2.95, 3.5, 0.3)
+    ev = run(transcript(words), silences=silence.analyse_audio(audio, words))
+    assert removed(ev, 1.3, 2.7) > 1.2
+    assert removed(ev, 0.5, 1.05) == 0 and removed(ev, 2.95, 3.5) == 0
