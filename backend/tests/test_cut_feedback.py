@@ -174,7 +174,7 @@ def test_quiet_untranscribed_speech_in_a_gap_is_not_cut_through():
              {"w": "much", "s": 3.35, "e": 3.65, "p": 0.9}]
     audio = room(4.5)
     voice(audio, 0.5, 1.0, 0.3)
-    voice(audio, 1.7, 2.2, 0.012)      # said quietly (28 dB below her normal voice), not in the transcript
+    voice(audio, 1.7, 2.2, 0.02)       # said quietly (23 dB below her normal voice), not in the transcript
     voice(audio, 3.0, 3.65, 0.3)
     t = transcript(words)
     old = run(t)                                         # by word times the whole 2 s gap was cut
@@ -335,3 +335,27 @@ def test_time_cut_route(monkeypatch):
     r = c.put("/api/projects/p/cuts/time", json={"ranges": [[0.5, 1.25]]})
     assert r.status_code == 200 and r.json()["cutlist"]["time_cuts"] == [[0.5, 1.25]]
     assert c.post("/api/projects/p/cuts/undo").json()["cutlist"].get("time_cuts", []) == []
+
+
+def test_pause_is_cut_like_before_when_the_sound_never_gets_silent():
+    # background sound through the whole pause (music / hum / hall): the sound map shows no silence at all there.
+    # The pause must still be shortened by the word times, as it was before the sound check existed.
+    words = [{"w": "in,", "s": 0.5, "e": 1.0, "p": 0.9}, {"w": "and", "s": 2.2, "e": 2.4, "p": 0.9},
+             {"w": "you", "s": 2.45, "e": 2.8, "p": 0.9}]
+    t = transcript(words)
+    old = run(t)
+    ev = run(t, silences={"v": 2, "quiet": []})
+    assert ev["new_duration"] <= old["new_duration"] + 0.2
+    assert removed(ev, 1.2, 2.0) > 0.5
+
+
+def test_recording_with_noise_suppression_still_gets_its_pauses_cut():
+    # phone audio with noise suppression: almost digital silence as floor, faint tonal artefacts in the pause
+    words = [{"w": "in,", "s": 0.5, "e": 1.0, "p": 0.9}, {"w": "and", "s": 2.2, "e": 2.4, "p": 0.9},
+             {"w": "you", "s": 2.45, "e": 2.8, "p": 0.9}]
+    audio = room(3.5) * 0.02
+    voice(audio, 0.5, 1.0, 0.3)
+    voice(audio, 1.05, 2.15, 0.002)     # artefact 43 dB below her voice, but well above the tiny floor
+    voice(audio, 2.2, 2.8, 0.3)
+    ev = run(transcript(words), silences=silence.analyse_audio(audio, words))
+    assert removed(ev, 1.2, 2.0) > 0.5

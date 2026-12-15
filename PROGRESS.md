@@ -472,3 +472,11 @@ All drawn from scratch in Carina's colours/fonts – no CapCut assets (templates
 - Tests: `tests/test_cut_feedback.py` (synthetic words and synthetic sound – her real project was not available).
   Browser check (Chromium/Playwright) with a synthetic project: mark/cut, handles (also zoomed), fields, split,
   restore, undo – no console errors.
+
+### 2026-12-15 – Pauses stayed in after the sound check (her feedback: "it got worse")
+- `silence.py` (VERSION 2, maps are re-measured on load): voice threshold is now relative to her speech level
+  (max(floor + 6 dB, speech − 26 dB)) instead of "just above the noise floor"; with noise-suppressed audio the floor is
+  near zero and hall/breath/artefacts counted as voice, so pauses were not shortened. MIN_VOICE 0.06 → 0.12 s.
+- `cuts.timeline`: if the word times say "pause" and the sound map shows no silence at all in that gap, the old
+  word-time rule applies (never worse than before). In such a gap every silent piece is shortened to the tempo target.
+- Not verified on her real audio (not available here).

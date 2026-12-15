@@ -16,16 +16,18 @@ import numpy as np
 
 from .transcribe import SR, read_wav
 
-VERSION = 1
+VERSION = 2
 FRAME = 0.02          # Schrittweite (wie noises.FRAME)
 WIN = 0.04            # Fenster für die Stimm-Erkennung (mind. 2 Perioden bei tiefer Stimme)
 FLOOR_PCT = 10        # Grundrauschen = 10. Perzentil der Lautstärke
-LOW_SHARE = 0.25      # Schwelle = Rauschen + 25 % des Abstands Rauschen→Sprechen …
-LOW_MIN, LOW_MAX = 5.0, 10.0   # … aber mindestens 5 und höchstens 10 dB über dem Rauschen
-LOUD_BELOW_SPEECH = 14.0       # so nah am Sprech-Pegel zählt jeder Ton (auch stimmlose Laute wie "s", "t")
+LOW_MIN = 6.0         # Schwelle: mindestens 6 dB über dem Rauschen …
+QUIET_BELOW_SPEECH = 26.0      # … und höchstens 26 dB unter ihrem Sprech-Pegel (leiser spricht niemand verständlich).
+                               # Wichtig bei Aufnahmen mit Rauschunterdrückung: dort ist das Grundrauschen fast null,
+                               # und "knapp über dem Rauschen" hielt Raumhall/Atmen/Artefakte für Stimme (Pausen blieben).
+LOUD_BELOW_SPEECH = 12.0       # so nah am Sprech-Pegel zählt jeder Ton (auch stimmlose Laute wie "s", "t")
 VOICED = 0.42         # ab dieser Periodizität (0..1) gilt ein leiser Ton als Stimme
 BRIDGE = 0.10         # Lücken bis 0,1 s innerhalb eines Worts (stimmlose Laute) überbrücken
-MIN_VOICE = 0.06      # kürzere "Stimme" ist ein Knacken
+MIN_VOICE = 0.12      # kürzere "Stimme" ist ein Knacken/Schmatzen, kein Wort
 PAD = 0.02            # ein Schritt Rand um jede Stimme; die eigentliche Luft lässt cuts.timeline (mind. 0,08 s)
 MIN_QUIET = 0.15      # kürzere Stille wird nicht gemerkt
 
@@ -80,7 +82,7 @@ def analyse_audio(audio: np.ndarray, words: list[dict]) -> dict:
     sp = np.concatenate([db[idx(w["s"]):idx(w["e"])] for w in words if w["e"] > w["s"]] or [np.array([floor + 30.0])])
     sp = sp[sp > floor + 3]
     speech = float(np.median(sp)) if len(sp) else floor + 30.0
-    low = floor + min(LOW_MAX, max(LOW_MIN, LOW_SHARE * (speech - floor)))
+    low = max(floor + LOW_MIN, speech - QUIET_BELOW_SPEECH)
     loud = max(low, speech - LOUD_BELOW_SPEECH)
     per = _periodicity(audio, n)
     voice = (db > loud) | ((db > low) & (per >= VOICED))

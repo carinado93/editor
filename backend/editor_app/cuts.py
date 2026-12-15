@@ -427,7 +427,10 @@ def timeline(words: list[dict], flags: list[str | None], duration: float, tempo:
         wa, wb = words[a], words[b]
         lo = max(min(wa["e"], wa["s"] + WORD_CORE), cur_start if segs else 0.0)   # nie zweimal dieselbe Stille
         hi = max(wb["s"], wb["e"] - WORD_CORE)
-        runs = _quiet_between(quiet or [], lo, hi, max_pause)
+        # Sagen schon die Wort-Zeiten "Pause" (wie früher), wird jede stille Stelle darin auf das Ziel gekürzt –
+        # auch wenn ein Knacken oder Atmen die Stille in kürzere Stücke teilt
+        limit = target if wb["s"] - wa["e"] > max_pause else max_pause
+        runs = _quiet_between(quiet or [], lo, hi, limit)
         # Die Stille läuft durch das (gedehnte) Wort b hindurch weiter: erst beim nächsten Wortpaar kürzen,
         # sonst bliebe an der Wortgrenze doppelt Luft stehen
         if runs and runs[-1][1] >= hi - 1e-6 and wb["e"] - wb["s"] > WORD_CORE and b + 1 < len(words) \
@@ -451,22 +454,27 @@ def timeline(words: list[dict], flags: list[str | None], duration: float, tempo:
         if quiet is not None and not removed_between and not has_noise:
             # Der Ton entscheidet: nur wirklich stille Stellen kürzen, alles Hörbare dazwischen bleibt
             runs = [] if a in pause_keep else silent_runs(a, b)
-            if not runs:
+            # Der Ton zeigt in der ganzen Pause keine einzige stille Stelle (Musik, Rauschen, Hall): dann taugt die
+            # Stille-Karte hier nicht – es gilt die Regel nach Wort-Zeiten wie früher (nie schlechter als vorher)
+            distrust = (not runs and a not in pause_keep and gap > max_pause
+                        and not _quiet_between(quiet, wa["e"], wb["s"], 0.0))
+            if not distrust:
+                if not runs:
+                    continue
+                pauses.append({"after": a, "start": round(runs[0][0], 3), "end": round(runs[-1][1], 3),
+                               "length": round(sum(e - s for s, e in runs), 2), "kept": False, "noise": False})
+                for n_run, (qs, qe) in enumerate(runs):
+                    half = min(target / 2, (qe - qs) / 2)
+                    if qe - qs > 1.5 and not ends_clause(wa["w"]):
+                        half = min(half, QUIET_AIR)  # lange Denkpause mitten im Satz: fast ganz zu
+                    after, before = half, half
+                    if n_run == 0 and short(wa):
+                        after = max(after, min(SHORT_AIR, (qe - qs) / 2))
+                    if n_run == len(runs) - 1 and short(wb):
+                        before = max(before, min(SHORT_AIR, (qe - qs) / 2))
+                    segs.append([cur_start, qs + after])
+                    cur_start = qe - before
                 continue
-            pauses.append({"after": a, "start": round(runs[0][0], 3), "end": round(runs[-1][1], 3),
-                           "length": round(sum(e - s for s, e in runs), 2), "kept": False, "noise": False})
-            for n_run, (qs, qe) in enumerate(runs):
-                half = min(target / 2, (qe - qs) / 2)
-                if qe - qs > 1.5 and not ends_clause(wa["w"]):
-                    half = min(half, QUIET_AIR)  # lange Denkpause mitten im Satz: fast ganz zu
-                after, before = half, half
-                if n_run == 0 and short(wa):
-                    after = max(after, min(SHORT_AIR, (qe - qs) / 2))
-                if n_run == len(runs) - 1 and short(wb):
-                    before = max(before, min(SHORT_AIR, (qe - qs) / 2))
-                segs.append([cur_start, qs + after])
-                cur_start = qe - before
-            continue
         if not removed_between and not has_noise and (gap <= max_pause or a in pause_keep):
             continue
         if not removed_between:
