@@ -37,27 +37,64 @@ def starred(ws: list[dict], em: list[int] | None = None) -> str:
 
 
 def respell(ws: list[dict], say: str) -> tuple[list[dict], list[int] | None]:
-    """Her own text for a row, laid over the times of the spoken words. Same number of words → every word keeps
-    its own moment; more or fewer → they are spread over the same stretch of speech. Returns (words, starred
-    indices or None when she put no stars)."""
-    toks = [t for t in (say or "").split() if t.strip("*")]
+    """Her own text for a row, laid over the times of the spoken words.
+    - A word she kept stays on the moment it is spoken (words are matched, so she can simply delete some).
+    - New words sit between their neighbours.
+    - " / " starts a new piece (line, note, side of a card): the next word gets `brk`.
+    - *word* = the emphasised word. Returns (words, starred indices or None when she put no stars)."""
+    import difflib
+    toks, brk, nxt = [], set(), False
+    for t in (say or "").replace("/", " / ").split():
+        if t == "/":
+            nxt = True
+            continue
+        if not t.strip("*"):
+            continue
+        if nxt and toks:
+            brk.add(len(toks))
+        nxt = False
+        toks.append(t)
     if not toks or not ws:
         return ws, None
     em = [i for i, t in enumerate(toks) if len(t) > 2 and t.startswith("*") and t.rstrip(".,!?;:").endswith("*")]
     clean = [t.replace("*", "") for t in toks]
     n, m = len(clean), len(ws)
+    src: list[int | None] = [None] * n
     if n == m:
-        return [{**w, "w": t} for w, t in zip(ws, clean)], (em or None)
-    starts = []
-    for k in range(n):
-        pos = k * m / n
-        i = min(m - 1, int(pos))
-        nxt = ws[i + 1]["s"] if i + 1 < m else ws[i]["e"]
-        starts.append(ws[i]["s"] + (pos - i) * max(0.0, nxt - ws[i]["s"]))
-    out = []
-    for k, t in enumerate(clean):
-        e = starts[k + 1] if k + 1 < n else ws[-1]["e"]
-        out.append({**ws[min(m - 1, int(k * m / n))], "w": t, "s": round(starts[k], 3), "e": round(max(e, starts[k] + 0.05), 3)})
+        src = list(range(n))
+    else:
+        sm = difflib.SequenceMatcher(None, [norm(w["w"]) for w in ws], [norm(t) for t in clean], autojunk=False)
+        for a, b, size in sm.get_matching_blocks():
+            for d in range(size):
+                src[b + d] = a + d
+    out: list[dict] = []
+    k = 0
+    while k < n:
+        if src[k] is not None:
+            w = ws[src[k]]
+            out.append({**w, "w": clean[k]})
+            k += 1
+            continue
+        e = k
+        while e < n and src[e] is None:
+            e += 1                                   # clean[k:e] are her own words: spread between the neighbours
+        lo = out[-1]["e"] if out else ws[0]["s"]
+        hi = ws[src[e]]["s"] if e < n else ws[-1]["e"]
+        if hi - lo < 0.05 * (e - k):                 # no gap in the speech there: share the time of what she replaced
+            a = (src[k - 1] + 1) if k and src[k - 1] is not None else 0
+            b = (src[e] - 1) if e < n else m - 1
+            if a <= b:
+                lo, hi = ws[a]["s"], ws[b]["e"]
+        step = max(0.0, hi - lo) / (e - k)
+        base = ws[min(m - 1, (src[k - 1] + 1) if k and src[k - 1] is not None else 0)]
+        for q in range(k, e):
+            st = lo + step * (q - k)
+            out.append({**base, "w": clean[q], "s": round(st, 3), "e": round(max(st + 0.05, st + step), 3)})
+        k = e
+    for q, w in enumerate(out):
+        w.pop("brk", None)
+        if q in brk:
+            w["brk"] = True
     return out, (em or None)
 
 
@@ -97,10 +134,20 @@ def repeated_start(ws: list[dict]) -> tuple[int, list[int]]:
 
 def pieces(ws: list[dict], max_n: int = 4) -> list[list[dict]]:
     """Split a span into 2–4 list items: by a repeated start, by and/or/but, by SRT entries, else evenly."""
+    own = [i for i, w in enumerate(ws) if i and w.get("brk")]
+    if own:                                      # she set the pieces herself with " / "
+        return [ws[a:b] for a, b in zip([0] + own, own + [len(ws)])]
     if len(ws) <= 2:
         return [ws]
     n, pos = repeated_start(ws)
     cuts: list[int] = []
+    low = [w["w"].lower().strip(".,!?") for w in ws]
+    if not pos and len(ws) <= max_n + 2 and not any(x in STOP or x in SPLIT_AT for x in low):
+        # a bare list of things ("work family people's problems everything"): one piece each; "people's" + its noun
+        cuts = [i for i in range(1, len(ws)) if not re.search(r"['’]s$", low[i - 1])]
+        if len(cuts) + 1 <= max_n:
+            return [ws[a:b] for a, b in zip([0] + cuts, cuts + [len(ws)])]
+        cuts = []
     if pos:
         cuts = [p for p in pos if p > 0]
     if not cuts:
@@ -189,7 +236,7 @@ def b_giant(ws, t1, em, o):
     if v == "bottom":
         p.update(mode="bottom", grow=0.03)
     if before:
-        p["small"] = {"text": text(before[-4:]), "t": round(before[-4:][0]["s"], 2)}
+        p["small"] = {"text": text(before[-8:]), "t": round(before[-8:][0]["s"], 2)}   # the whole lead-in ("it's not you it's what you're")
     items = [_item("giant_behind", ws[0]["s"], t1, **p)]
     if after:                                      # elegant italic line under it (like Dan's ending)
         items.append(_item("wordpop", after[0]["s"], t1, anchor="low", y=1450, maxw=2600,
@@ -263,6 +310,9 @@ def b_cut_flip(ws, t1, em, o):
     cut = min(len(ws), (neg + 2) if neg is not None else max(2, len(ws) // 2))
     if len(ws) - cut < 2 and neg is not None:
         cut = neg + 1
+    own = [i for i, w in enumerate(ws) if i and w.get("brk")]
+    if own:                                      # her own pieces: the first is the front of the card, the rest the back
+        cut = own[0]
     lead_ws, rest = ws[:cut], ws[cut:]
     lead = []
     if len(lead_ws) > 1:
@@ -273,6 +323,8 @@ def b_cut_flip(ws, t1, em, o):
     if rest:
         p["flip_t"] = round(max(lw["e"], rest[0]["s"] - 0.12), 2)
         rows = [rest] if len(rest) <= 4 else [rest[:len(rest) // 2], rest[len(rest) // 2:]]
+        if len(own) > 1:
+            rows = [ws[a:b] for a, b in zip(own, own[1:] + [len(ws)])]
         then = []
         for r in rows:
             row = []
@@ -412,7 +464,7 @@ def b_punch(ws, t1, em, o):
 
 
 def b_notes(ws, t1, em, o):
-    ps = pieces(ws, 3)
+    ps = pieces(ws, 4)
     notes = [{"t": round(p[0]["s"], 2), "text": text(p if p[0]["w"].lower() not in ("you", "i", "and") or len(p) < 3 else p[1:])}
              for p in ps]
     p = {"notes": notes}

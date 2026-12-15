@@ -1257,3 +1257,25 @@ def test_single_pieces_of_a_row_move_on_their_own(data):
     assert abs(l1 - l0) < 2 and -50 < r1 - r0 < -30                       # only the right side went up (15 % of 270)
     planner.relook(plan, ws, 12.0, plan["rows"][0]["id"], reset=True)
     assert not plan["rows"][0].get("adj_parts")
+
+
+def _ws(txt, t0=5.0):
+    return [{"w": w, "s": round(t0 + i * 0.4, 2), "e": round(t0 + i * 0.4 + 0.3, 2)} for i, w in enumerate(txt.split())]
+
+
+def test_words_she_keeps_stay_on_their_moment_and_a_slash_makes_her_own_pieces():
+    """Her report 15 Dec: show only part of a sentence; work / family / people's problems / everything one note each;
+    'it's not you' must not lose its beginning."""
+    ws = _ws("listen to me you're not weak you're exhausted from being too strong for too long")
+    new, _ = builders.respell(ws, "listen to me / you're not weak / you're *exhausted*")
+    assert [w["w"] for w in new] == "listen to me you're not weak you're exhausted".split()
+    assert [w["s"] for w in new] == [w["s"] for w in ws[:8]]                     # kept words keep their spoken time
+    assert [i for i, w in enumerate(new) if w.get("brk")] == [3, 6]
+    it = builders.build("cutaway", "flip", new, 12.0, [], {})[0]["params"]
+    assert [x["text"] for x in it["lead"]] == ["listen to", "me"] and len(it["then"]) == 2
+    new, _ = builders.respell(ws, "you're exhausted for too long")               # words from the middle and the end
+    assert new[1]["s"] == ws[7]["s"] and new[-1]["s"] == ws[-1]["s"]
+    notes = builders.build("paper_notes", "", _ws("work family people's problems everything"), 9.0, [], {})[0]["params"]["notes"]
+    assert [n["text"] for n in notes] == ["work", "family", "people's problems", "everything"]
+    g = builders.build("giant_behind", "full", _ws("it's not you it's what you're carrying"), 9.0, [6], {})[0]["params"]
+    assert g["small"]["text"] == "it's not you it's what you're" and g["text"] == "CARRYING"

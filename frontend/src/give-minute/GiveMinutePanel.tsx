@@ -402,12 +402,12 @@ function PlanRow({ r, open, busy, menu, now, time: playhead, onPlay, onOpen, onA
                 <div className="gm1-say">
                   <label className="small muted" htmlFor={`gm1-say-${r.id}`}>Text</label>
                   <input id={`gm1-say-${r.id}`} value={say} disabled={busy} spellCheck={false}
-                    title="The words this effect shows. Change them as you like. *word* = the big word. Enter saves."
+                    title="The words this effect shows. Delete or change words as you like. *word* = the big word. A slash / starts a new line, note or side. Enter saves."
                     onChange={(e) => setSay(e.target.value)} onBlur={saveText}
                     onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); if (e.key === "Escape") setSay(r.say); e.stopPropagation(); }} />
                   {r.own_text
                     ? <button className="link small" disabled={busy} title="Show exactly the words you say again" onClick={() => onText("")}>↺ my spoken words</button>
-                    : <span className="small muted" title="Some effects pick their big word by their own rule (for example the last word on a brown card).">*word* = big word, where the effect has one</span>}
+                    : <span className="small muted" title="Some effects pick their big word by their own rule (for example the last word on a brown card).">*word* = big word · / = new line / note</span>}
                 </div>
                 <LookLine label="All of it" adj={r.adj} busy={busy} onLook={onLook} reset={r.own_look} />
                 {r.pieces.length > 1 && (

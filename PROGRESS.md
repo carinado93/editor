@@ -710,3 +710,13 @@ anything", the split card cut "what can I say no to / what can I delegate" wrong
   reproduced here; the buttons work in Chromium on the test project).
 - The still picture over the preview is clipped (not squeezed) above the control bar.
 - Not possible yet: dragging on the preview; pieces inside other cards (J, flip, stairs …) move only together.
+
+## 15 Dec 2026 – Give me 1 minute: her own pieces with " / ", kept words keep their time
+
+- `builders.respell` matches her text to the spoken words (difflib): a word she keeps stays on its spoken moment,
+  so she can simply delete words; new words sit between their neighbours. " / " starts a new piece (`brk` on the
+  word) – `pieces()` and the flip card follow it (first piece = front, the rest = rows of the back).
+- `pieces()`: a bare list of things ("work family people's problems everything") → one piece each, a possessive
+  stays with its noun. Paper notes take up to 4.
+- Giant word: the small lead-in shows up to 8 words (was 4: "it's not" was dropped from "it's not you it's what
+  you're CARRYING").
