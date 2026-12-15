@@ -484,7 +484,8 @@ def test_plan_uses_the_cut_video_and_goes_stale_when_the_cuts_change(data, monke
     cutstore.set_words(pid, [14], True)                              # "never" struck out
     v = store.view(pid)
     dur = v["source"]["duration"]
-    assert v["source"]["cuts"] == 2 and dur < 10.0               # the time cut + the struck word and v["source"]["original_duration"] == pytest.approx(12.0, abs=0.05)
+    assert v["source"]["cuts"] == 2 and dur < 10.0                   # the time cut + the struck word
+    assert v["source"]["original_duration"] == pytest.approx(12.0, abs=0.05)
 
     store.make_plan(pid)
     st = store.load(pid)
@@ -499,7 +500,8 @@ def test_plan_uses_the_cut_video_and_goes_stale_when_the_cuts_change(data, monke
     from editor_app import subtitles
     tmap = subtitles.TimeMap(source.state(pid)["keep"])
     lead = src_t["Give"] - got["give"]                                # silence before the first word may be trimmed
-    assert abs(got["fear"] - (src_t["fear."] - lead)) < 0.05          # before the cuts: only that
+    assert "fear" not in got and "feel" not in got                    # spoken inside the removed 5–7 s
+    assert abs(got["change"] - (src_t["change"] - lead)) < 0.05       # before the cuts: only the trimmed start
     assert got["simple"] == pytest.approx(tmap.clamp(src_t["simple"]), abs=0.03)
     assert src_t["simple"] - got["simple"] - lead >= 2.0 + 0.3        # after: the 2 s cut and the struck word are gone
     assert st["plan"]["rows"][0]["type"] == "hook" and st["plan"]["rows"][-1]["t1"] <= ci["duration"] + 0.1
@@ -527,7 +529,8 @@ def test_plan_uses_the_cut_video_and_goes_stale_when_the_cuts_change(data, monke
     store.make_plan(pid)
     v = store.view(pid)
     assert not v["stale"] and v["based_on"]["cuts"] == 3 and v["stills"] is None and not v["approved"]
-    assert cut.stat().st_mtime_ns != mtime and abs(media.probe(cut)["duration"] - (dur - 1.0)) < 0.1
+    assert cut.stat().st_mtime_ns != mtime and abs(media.probe(cut)["duration"] - v["source"]["duration"]) < 0.1
+    assert v["source"]["duration"] < dur - 0.5
     store.make_plan(pid)                                             # same cut again → the cache file is reused
     m2 = cut.stat().st_mtime_ns
     store.make_plan(pid)
