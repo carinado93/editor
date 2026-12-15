@@ -259,6 +259,8 @@ def toggle_detection(pid: str, det_id: str, active: bool) -> dict:
 
 def set_words(pid: str, indices: list[int], cut: bool) -> dict:
     """Wörter von Hand schneiden (cut=True) oder wiederherstellen (cut=False)."""
+    words = [] if cut else cuts.flat_words(_transcript(pid))
+
     def fn(cl):
         keep, man_cut = set(cl["manual"]["keep"]), set(cl["manual"]["cut"])
         for k in indices:
@@ -269,6 +271,25 @@ def set_words(pid: str, indices: list[int], cut: bool) -> dict:
                 man_cut.discard(k)
                 keep.add(k)
         cl["manual"] = {"keep": sorted(keep), "cut": sorted(man_cut)}
+        if not cut and cl.get("time_cuts"):
+            # Das Wort liegt in einem Zeit-Schnitt (Zeitleiste / "Cut by time"): den Schnitt dort wieder öffnen,
+            # sonst bleibt "Undo this cut" ohne Wirkung
+            ranges = [list(r) for r in cl["time_cuts"]]
+            for k in indices:
+                if not 0 <= k < len(words):
+                    continue
+                a, b = words[k]["s"] - 0.05, words[k]["e"] + 0.05
+                nxt = []
+                for s0, e0 in ranges:
+                    if e0 <= a or s0 >= b:
+                        nxt.append([s0, e0])
+                        continue
+                    if a - s0 >= cuts.MIN_TIME_CUT:
+                        nxt.append([s0, a])
+                    if e0 - b >= cuts.MIN_TIME_CUT:
+                        nxt.append([b, e0])
+                ranges = nxt
+            cl["time_cuts"] = clean_time_cuts(ranges)
     return _change(pid, fn)
 
 

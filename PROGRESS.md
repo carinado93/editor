@@ -607,3 +607,7 @@ All drawn from scratch in Carina's colours/fonts – no CapCut assets (templates
 - The automatic animation suggestions (`auto_animations`) now run when the cut is finished (in the background), not at
   import, so they refer to the finished cut.
 - While the Cut tab is open the player and timeline show no texts/effects (clean picture for cutting).
+
+### 2026-12-15 – "Undo this cut" did nothing on words removed by a timeline cut
+- `cutstore.set_words(cut=False)` now also opens the time cut over the restored words (carves the word's time out of
+  `time_cuts`, one undo step). Before, only the manual word list changed and the word stayed cut.

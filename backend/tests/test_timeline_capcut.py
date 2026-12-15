@@ -230,3 +230,19 @@ def test_cut_first_then_texts_and_effects(monkeypatch):
     v = cutstore.set_cut_done("p", False)
     assert v["cutlist"]["cut_done"] is False and called == ["p"]
     assert not v["can_undo"]                                          # the step itself is no undo step
+
+
+def test_undo_this_cut_on_a_word_inside_a_time_cut_opens_the_time_cut(monkeypatch):
+    # her report: "Give me" was removed by a cut on the timeline; "Undo this cut" on the word did nothing
+    t = transcript(words_of("give me one minute and I will change"))
+    _store(monkeypatch, t)
+    w = cuts.flat_words(t)
+    v = cutstore.set_time_cuts("p", [[0.0, w[1]["e"] + 0.02]])
+    assert v["evaluation"]["flags"][0] and v["evaluation"]["flags"][1]
+    v = cutstore.set_words("p", [0], False)                 # undo only "give"
+    assert v["evaluation"]["flags"][0] is None and v["evaluation"]["flags"][1]
+    v = cutstore.set_words("p", [1], False)
+    assert v["evaluation"]["flags"][:2] == [None, None]
+    assert all(e <= w[0]["s"] or s >= w[1]["e"] for s, e in v["cutlist"].get("time_cuts", []))
+    v = cutstore.undo("p")                                  # one step back: "me" is cut again
+    assert v["evaluation"]["flags"][1]
