@@ -611,3 +611,51 @@ All drawn from scratch in Carina's colours/fonts – no CapCut assets (templates
 ### 2026-12-15 – "Undo this cut" did nothing on words removed by a timeline cut
 - `cutstore.set_words(cut=False)` now also opens the time cut over the restored words (carves the word's time out of
   `time_cuts`, one undo step). Before, only the manual word list changed and the word stayed cut.
+
+### 2026-12-15 – "Give me 1 minute": live preview on the left, Claude errors said plainly, start/stop per row (branch `give-me-1-minute`)
+**Live preview** (`give_minute/preview.py`, `frontend/src/give-minute/GiveMinutePreview.tsx`, `bus.ts`)
+- While the panel is open the big player shows the cut video WITH the layers of the current plan (960 px wide, original
+  sound, cut timeline). Closing the panel brings the normal player back (ProjectView only hides its content).
+- Built from 4 s windows. Key per window = hash of (cut signature + size, the timeline entries that overlap the window,
+  and entries overlapping those, e.g. the punch-in under a text). Only windows whose key changed are rendered again, in a
+  background thread (`give-minute-preview`), the window under the playhead first; then all pieces are joined with
+  stream copy to `gm1/preview/pv_<version>.mp4`. The plain cut video is used for windows that are not ready yet, so
+  she can play after about 13 s; an old piece stays in place until the new one is ready (hatched on the bar, badge in
+  the player, and a single-frame still of the new look when paused). Old pieces are cleaned (3 older versions per window
+  stay, so "swap back" is instant). Writes go through `fsutil`.
+- Person masks for the giant words are made for every 3rd frame into the shared `gm1/masks` cache (the final render
+  fills the gaps and reuses them), not at preview size: one cache instead of two.
+- Measured on her 57 s test video (1280×720 copy, 54.2 s after cuts, 14 windows, 4 CPUs, no GPU): first playable file
+  13 s; complete first preview 219 s (128 masks ≈ 1.3 s each are most of it); swap of one row without new masks: still
+  after 0.8 s, moving preview 2–3 s; delete 2–4 s; moving a row's start 2–3 s; swap TO a giant word (new masks) ≈ 60 s.
+- Gate: her explicit OK before the full-quality render stays. The 12 test stills are now optional (folded away); the OK
+  is possible with stills OR a complete preview.
+- Routes: `POST …/gm1/preview`, `GET …/gm1/preview/{pv_N.mp4}`, `GET …/gm1/frame?t=`.
+
+**Claude** (`claude.py`, `planner.py`, Settings)
+- `claude.ClaudeError` with a code (auth, billing, network, timeout, overloaded, model, refusal, unreadable …) and one
+  plain sentence per case, used by every feature that calls Claude; the full error goes to the server console.
+- Settings re-checks the key when the page opens (cheap call, cached 5 minutes): "⚠ This key is no longer valid" /
+  "no credit left" / "could not be checked" instead of the old permanent green tick.
+- Planner: `plan.llm = {asked, ok, code, reason, attempts, filled}`; one retry for temporary errors (not for auth /
+  billing); answers with code fences, text around the JSON or a cut-off end are repaired; missing rows are filled from
+  the rules instead of dropping the whole plan; a builder crash falls back with reason "build". Found on the way: an
+  emphasised LAST word crashed `builders._pop` (duplicate `size`), which silently threw away Claude plans – fixed.
+- The banner states the real reason and offers "Open Settings" / "Top up" / "Try again with Claude".
+- Not verified here: a real Claude call (no key in the sandbox); all paths are tested with a fake client.
+
+**Start / stop per row, word-accurate** (`planner.finish/verify/reanchor/retime`, `builders.screen_parts`)
+- Every row shows start – stop and has the same controls as the normal effects (`TimeRange`: type a time, "← now" for
+  start and stop) plus −0.1 s / +0.1 s and "↺ snap to the words". Blocks on the bar under the preview can be dragged
+  (move) and resized at their edges. Route: `PUT …/gm1/row/{rid}/time` `{start?, end?, snap?}`.
+- Default: a row starts when its first word is spoken, each word pops when it is spoken, and the row stays until the
+  next row starts. Her own start is stored as a shift `dt` (all words keep their rhythm), her own stop as `end`; a row
+  moved later keeps all its words by default. Snap removes both. The hook's times are fixed.
+- Speech check after every plan (Claude or rules) and after every edit: words on screen that are not spoken in the row's
+  sentence, texts that appear before / long after their word, words outside start–stop, visible < 0.8 s, still visible
+  when the next row starts. `reanchor` rebuilds drifting rows from the transcript; what still does not fit is shown as
+  ⚠ in the row instead of being rendered silently at a wrong time.
+- "Text on screen" is now listed in the order it appears, nothing merged (two "the" stay two), the giant word has a
+  dark chip. (Before, the giant word was listed first and repeated words were dropped: "STRONG ONE · the · one · who …".)
+- Open: drag on the bar is coarse for a 1-minute video (about 13 px per second) – typing is the exact way; no automatic
+  refresh of the preview from the Cut tab (a changed cut needs a new plan, as before).
