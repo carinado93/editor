@@ -1,0 +1,1033 @@
+{
+ "title": "Starting over",
+ "duration": 57.237,
+ "source": "approved plan, converted from the reference renderer",
+ "timeline": [
+  {
+   "type": "wordpop",
+   "t0": 0.0,
+   "t1": 0.98,
+   "params": {
+    "anchor": "left",
+    "gap": 110,
+    "words": [
+     {
+      "t": 0.0,
+      "text": "give",
+      "font": "inter",
+      "size": 160,
+      "color": "brown"
+     },
+     {
+      "t": 0.41,
+      "text": "me",
+      "font": "inter",
+      "size": 160,
+      "color": "brown"
+     }
+    ]
+   }
+  },
+  {
+   "type": "wordpop",
+   "t0": 0.0,
+   "t1": 0.98,
+   "params": {
+    "anchor": "right",
+    "words": [
+     {
+      "t": 0.65,
+      "text": "one",
+      "font": "inter",
+      "size": 170,
+      "color": "brown"
+     }
+    ]
+   }
+  },
+  {
+   "type": "wordpop",
+   "t0": 0.98,
+   "t1": 1.6,
+   "params": {
+    "anchor": "xy",
+    "x": 230,
+    "y": 150,
+    "maxw": 2000,
+    "words": [
+     {
+      "t": 0.0,
+      "text": "give me one",
+      "font": "ital",
+      "size": 230,
+      "color": "brown"
+     }
+    ]
+   }
+  },
+  {
+   "type": "giant_behind",
+   "t0": 0.98,
+   "t1": 2.04,
+   "params": {
+    "text": "MINUTE",
+    "times": [
+     0.0
+    ],
+    "size": 950,
+    "color": "lilac"
+   }
+  },
+  {
+   "type": "wordpop",
+   "t0": 1.6,
+   "t1": 4.45,
+   "params": {
+    "anchor": "xy",
+    "x": 230,
+    "y": 150,
+    "maxw": 2400,
+    "words": [
+     {
+      "t": 1.6,
+      "text": "and",
+      "font": "ital",
+      "size": 230,
+      "color": "brown"
+     },
+     {
+      "t": 1.67,
+      "text": "I",
+      "font": "ital",
+      "size": 230,
+      "color": "brown"
+     },
+     {
+      "t": 1.78,
+      "text": "will",
+      "font": "ital",
+      "size": 230,
+      "color": "brown"
+     }
+    ]
+   }
+  },
+  {
+   "type": "giant_behind",
+   "t0": 2.04,
+   "t1": 3.39,
+   "params": {
+    "text": "CHANGE",
+    "times": [
+     2.04
+    ],
+    "size": 950,
+    "color": "brown"
+   }
+  },
+  {
+   "type": "wordpop",
+   "t0": 2.4,
+   "t1": 4.45,
+   "params": {
+    "anchor": "low",
+    "y": 1330,
+    "maxw": 3000,
+    "words": [
+     {
+      "t": 2.4,
+      "text": "how",
+      "font": "anton",
+      "size": 250,
+      "color": "brown"
+     },
+     {
+      "t": 2.61,
+      "text": "you",
+      "font": "anton",
+      "size": 250,
+      "color": "brown"
+     },
+     {
+      "t": 2.82,
+      "text": "feel",
+      "font": "anton",
+      "size": 250,
+      "color": "brown"
+     },
+     {
+      "t": 3.08,
+      "text": "about",
+      "font": "anton",
+      "size": 250,
+      "color": "brown"
+     }
+    ]
+   }
+  },
+  {
+   "type": "giant_behind",
+   "t0": 3.39,
+   "t1": 4.45,
+   "params": {
+    "text": "STARTING OVER",
+    "times": [
+     3.39,
+     3.86
+    ],
+    "size": 950,
+    "color": "lilac"
+   }
+  },
+  {
+   "type": "timer",
+   "t0": 4.07,
+   "t1": 57.237,
+   "params": {}
+  },
+  {
+   "type": "paper_notes",
+   "t0": 4.45,
+   "t1": 8.4,
+   "params": {
+    "notes": [
+     {
+      "t": 4.45,
+      "text": "quit the job"
+     },
+     {
+      "t": 5.06,
+      "text": "ended a relationship"
+     },
+     {
+      "t": 6.2,
+      "text": "moved cities"
+     }
+    ],
+    "fall_t": 7.43
+   }
+  },
+  {
+   "type": "wordpop",
+   "t0": 8.2,
+   "t1": 10.4,
+   "params": {
+    "anchor": "right",
+    "words": [
+     {
+      "t": 8.2,
+      "text": "and now",
+      "font": "inter",
+      "size": 135,
+      "color": "brown"
+     },
+     {
+      "t": 8.69,
+      "text": "there's",
+      "font": "inter",
+      "size": 135,
+      "color": "brown"
+     },
+     {
+      "t": 9.18,
+      "text": "a voice",
+      "font": "inter",
+      "size": 135,
+      "color": "brown"
+     },
+     {
+      "t": 9.68,
+      "text": "telling you…",
+      "font": "inter",
+      "size": 135,
+      "color": "brown"
+     }
+    ]
+   }
+  },
+  {
+   "type": "punch",
+   "t0": 8.2,
+   "t1": 10.4,
+   "params": {
+    "zoom": 1.08
+   }
+  },
+  {
+   "type": "wordpop",
+   "t0": 10.4,
+   "t1": 11.4,
+   "params": {
+    "anchor": "xy",
+    "x": 2150,
+    "y": 230,
+    "maxw": 1600,
+    "words": [
+     {
+      "t": 10.4,
+      "text": "\"I'm back at…\"",
+      "font": "ital",
+      "size": 210,
+      "color": "brown"
+     }
+    ]
+   }
+  },
+  {
+   "type": "giant_behind",
+   "t0": 11.15,
+   "t1": 14.43,
+   "params": {
+    "text": "0",
+    "times": [
+     11.15
+    ],
+    "size": 1500,
+    "color": "brown",
+    "cy": 1000,
+    "dx": 1000
+   }
+  },
+  {
+   "type": "wordpop",
+   "t0": 11.4,
+   "t1": 14.43,
+   "params": {
+    "anchor": "left",
+    "words": [
+     {
+      "t": 11.4,
+      "text": "guess",
+      "font": "inter",
+      "size": 135,
+      "color": "brown"
+     },
+     {
+      "t": 11.89,
+      "text": "what",
+      "font": "inter",
+      "size": 135,
+      "color": "brown"
+     }
+    ]
+   }
+  },
+  {
+   "type": "wordpop",
+   "t0": 11.4,
+   "t1": 14.43,
+   "params": {
+    "anchor": "xy",
+    "x": 2150,
+    "y": 230,
+    "maxw": 1600,
+    "words": [
+     {
+      "t": 12.3,
+      "text": "that voice is",
+      "font": "ital",
+      "size": 210,
+      "color": "brown"
+     }
+    ]
+   }
+  },
+  {
+   "type": "stamp",
+   "t0": 13.45,
+   "t1": 14.43,
+   "params": {
+    "text": "LYING",
+    "x": 2900,
+    "y": 1000,
+    "size": 330,
+    "rot": -12,
+    "color": "lilac",
+    "impact": true
+   }
+  },
+  {
+   "type": "wordpop",
+   "t0": 14.43,
+   "t1": 20.07,
+   "params": {
+    "anchor": "right",
+    "y": 330,
+    "words": [
+     {
+      "t": 14.43,
+      "text": "you've",
+      "font": "inter",
+      "size": 130,
+      "color": "brown"
+     },
+     {
+      "t": 14.92,
+      "text": "only",
+      "font": "inter",
+      "size": 130,
+      "color": "brown"
+     },
+     {
+      "t": 15.27,
+      "text": "been at",
+      "font": "inter",
+      "size": 130,
+      "color": "brown"
+     },
+     {
+      "t": 15.83,
+      "text": "zero",
+      "font": "anton",
+      "size": 170,
+      "color": "lilac"
+     },
+     {
+      "t": 16.18,
+      "text": "once.",
+      "font": "inter",
+      "size": 130,
+      "color": "brown"
+     },
+     {
+      "t": 0,
+      "text": "\n",
+      "font": "inter",
+      "size": 135,
+      "color": "brown"
+     },
+     {
+      "t": 16.53,
+      "text": "the day you",
+      "font": "ital",
+      "size": 170,
+      "color": "brown"
+     },
+     {
+      "t": 17.09,
+      "text": "were born.",
+      "font": "ital",
+      "size": 170,
+      "color": "lilac"
+     }
+    ]
+   }
+  },
+  {
+   "type": "loading",
+   "t0": 18.0,
+   "t1": 20.07,
+   "params": {
+    "label": "evolving…",
+    "y": 1250,
+    "width": 1250,
+    "fill_end": 19.9
+   }
+  },
+  {
+   "type": "cutaway",
+   "t0": 20.07,
+   "t1": 26.77,
+   "params": {
+    "variant": "book",
+    "top": [
+     {
+      "t": 20.07,
+      "text": "starting over"
+     },
+     {
+      "t": 20.82,
+      "text": "isn't",
+      "color": "lilac_light"
+     },
+     {
+      "t": 21.15,
+      "text": "going back to"
+     }
+    ],
+    "t_page": 21.6,
+    "t_strike": 22.2,
+    "t_flip": 22.75,
+    "page1": {
+     "label": "PAGE",
+     "number": "1"
+    },
+    "page2": {
+     "small": "chapter",
+     "big": "TWO"
+    },
+    "lines": [
+     [
+      {
+       "t": 23.3,
+       "text": "same book.",
+       "font": "ital",
+       "size": 150
+      },
+      {
+       "t": 23.74,
+       "text": "new chapter.",
+       "font": "ital",
+       "size": 150,
+       "color": "lilac"
+      }
+     ],
+     [
+      {
+       "t": 24.47,
+       "text": "and this time"
+      }
+     ],
+     [
+      {
+       "t": 25.34,
+       "text": "you know"
+      },
+      {
+       "t": 26.0,
+       "text": "the characters.",
+       "font": "ital",
+       "size": 150,
+       "color": "lilac"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "type": "counter",
+   "t0": 26.77,
+   "t1": 29.8,
+   "params": {
+    "top": {
+     "t": 26.77,
+     "text": "I left a"
+    },
+    "value": 10,
+    "unit": "YEARS",
+    "t": 27.05,
+    "old": {
+     "t": 27.44,
+     "text": "corporate career"
+    },
+    "strike_t": 28.15,
+    "mid": {
+     "t": 28.24,
+     "text": "to become a"
+    },
+    "new": {
+     "t": 28.55,
+     "text": "coach."
+    }
+   }
+  },
+  {
+   "type": "punch",
+   "t0": 29.8,
+   "t1": 32.0,
+   "params": {
+    "zoom": 1.12
+   }
+  },
+  {
+   "type": "wordpop",
+   "t0": 29.8,
+   "t1": 32.4,
+   "params": {
+    "anchor": "low",
+    "y": 1300,
+    "maxw": 2800,
+    "words": [
+     {
+      "t": 29.8,
+      "text": "people",
+      "font": "inter",
+      "size": 140,
+      "color": "brown"
+     },
+     {
+      "t": 30.17,
+      "text": "thought",
+      "font": "inter",
+      "size": 140,
+      "color": "brown"
+     },
+     {
+      "t": 30.59,
+      "text": "I",
+      "font": "inter",
+      "size": 140,
+      "color": "brown"
+     },
+     {
+      "t": 30.69,
+      "text": "was",
+      "font": "inter",
+      "size": 140,
+      "color": "brown"
+     },
+     {
+      "t": 30.9,
+      "text": "starting",
+      "font": "inter",
+      "size": 140,
+      "color": "brown"
+     }
+    ]
+   }
+  },
+  {
+   "type": "scribble",
+   "t0": 31.37,
+   "t1": 32.4,
+   "params": {
+    "text": "from scratch",
+    "t": 31.37,
+    "t_scribble": 31.85,
+    "size": 260,
+    "y": 1560,
+    "cx": 2330
+   }
+  },
+  {
+   "type": "checklist",
+   "t0": 32.0,
+   "t1": 39.5,
+   "params": {
+    "header": {
+     "t": 32.0,
+     "text": "but I knew how to…"
+    },
+    "items": [
+     {
+      "t": 32.91,
+      "lines": [
+       "lead people"
+      ]
+     },
+     {
+      "t": 34.1,
+      "lines": [
+       "plan under pressure"
+      ]
+     },
+     {
+      "t": 36.02,
+      "lines": [
+       "see when someone's",
+       "about to break"
+      ]
+     }
+    ],
+    "footer": {
+     "t": 38.3,
+     "text": "because I've been there too."
+    }
+   }
+  },
+  {
+   "type": "cutaway",
+   "t0": 39.5,
+   "t1": 42.97,
+   "params": {
+    "variant": "flip",
+    "lead": [
+     {
+      "t": 39.5,
+      "text": "I",
+      "font": "ital",
+      "size": 340
+     },
+     {
+      "t": 39.75,
+      "text": "wasn't",
+      "font": "ital",
+      "size": 340
+     },
+     {
+      "t": 40.64,
+      "text": "NEW",
+      "font": "anton",
+      "size": 380,
+      "color": "lilac_light",
+      "style": "smash"
+     }
+    ],
+    "flip_t": 41.05,
+    "then": [
+     [
+      {
+       "t": 41.15,
+       "text": "I was",
+       "size": 260
+      },
+      {
+       "t": 41.92,
+       "text": "new",
+       "size": 260
+      },
+      {
+       "t": 42.42,
+       "text": "HERE.",
+       "font": "anton",
+       "size": 420,
+       "color": "lilac_light",
+       "style": "smash"
+      }
+     ]
+    ],
+    "pin_t": 42.55
+   }
+  },
+  {
+   "type": "wordpop",
+   "t0": 42.97,
+   "t1": 44.87,
+   "params": {
+    "anchor": "left",
+    "words": [
+     {
+      "t": 42.97,
+      "text": "people",
+      "font": "inter",
+      "size": 135,
+      "color": "brown"
+     },
+     {
+      "t": 43.37,
+      "text": "who",
+      "font": "inter",
+      "size": 135,
+      "color": "brown"
+     },
+     {
+      "t": 43.6,
+      "text": "start",
+      "font": "inter",
+      "size": 135,
+      "color": "brown"
+     },
+     {
+      "t": 43.94,
+      "text": "over",
+      "font": "inter",
+      "size": 135,
+      "color": "brown"
+     }
+    ]
+   }
+  },
+  {
+   "type": "punch",
+   "t0": 42.97,
+   "t1": 44.87,
+   "params": {
+    "zoom": 1.1
+   }
+  },
+  {
+   "type": "wordpop",
+   "t0": 42.97,
+   "t1": 47.0,
+   "params": {
+    "anchor": "right",
+    "y": 560,
+    "words": [
+     {
+      "t": 44.23,
+      "text": "didn't",
+      "font": "ital",
+      "size": 220,
+      "color": "brown"
+     }
+    ]
+   }
+  },
+  {
+   "type": "stamp",
+   "t0": 44.64,
+   "t1": 47.0,
+   "params": {
+    "text": "FAIL",
+    "y": 1000,
+    "size": 300,
+    "rot": -10,
+    "color": "brown",
+    "strike_t": 44.85,
+    "strike_color": "lilac"
+   }
+  },
+  {
+   "type": "wordpop",
+   "t0": 44.87,
+   "t1": 49.97,
+   "params": {
+    "anchor": "low",
+    "y": 1360,
+    "maxw": 2900,
+    "words": [
+     {
+      "t": 44.87,
+      "text": "they're",
+      "font": "inter",
+      "size": 120,
+      "color": "brown"
+     },
+     {
+      "t": 45.24,
+      "text": "the",
+      "font": "inter",
+      "size": 120,
+      "color": "brown"
+     },
+     {
+      "t": 45.42,
+      "text": "only",
+      "font": "inter",
+      "size": 120,
+      "color": "brown"
+     },
+     {
+      "t": 45.65,
+      "text": "ones",
+      "font": "inter",
+      "size": 120,
+      "color": "brown"
+     },
+     {
+      "t": 45.88,
+      "text": "brave",
+      "font": "inter",
+      "size": 120,
+      "color": "lilac"
+     },
+     {
+      "t": 46.53,
+      "text": "enough",
+      "font": "inter",
+      "size": 120,
+      "color": "brown"
+     },
+     {
+      "t": 46.86,
+      "text": "to say:",
+      "font": "inter",
+      "size": 120,
+      "color": "brown"
+     },
+     {
+      "t": 0,
+      "text": "\n",
+      "font": "inter",
+      "size": 135,
+      "color": "brown"
+     },
+     {
+      "t": 47.37,
+      "text": "this life",
+      "font": "anton",
+      "size": 230,
+      "color": "brown"
+     },
+     {
+      "t": 48.16,
+      "text": "doesn't fit",
+      "font": "anton",
+      "size": 230,
+      "color": "lilac"
+     },
+     {
+      "t": 48.95,
+      "text": "them",
+      "font": "anton",
+      "size": 230,
+      "color": "brown"
+     },
+     {
+      "t": 49.35,
+      "text": "anymore.",
+      "font": "ital",
+      "size": 250,
+      "color": "brown"
+     }
+    ]
+   }
+  },
+  {
+   "type": "cutaway",
+   "t0": 49.97,
+   "t1": 52.63,
+   "params": {
+    "variant": "split",
+    "left": [
+     [
+      {
+       "t": 49.97,
+       "text": "staying",
+       "font": "inter",
+       "size": 170
+      }
+     ],
+     [
+      {
+       "t": 50.53,
+       "text": "is easy.",
+       "font": "ital",
+       "size": 170,
+       "op": 0.8
+      }
+     ]
+    ],
+    "right": [
+     [
+      {
+       "t": 51.18,
+       "text": "leaving",
+       "font": "anton",
+       "size": 330,
+       "style": "smash"
+      }
+     ],
+     [
+      {
+       "t": 51.82,
+       "text": "takes",
+       "font": "ital",
+       "size": 200,
+       "style": "blur"
+      },
+      {
+       "t": 52.31,
+       "text": "GUTS.",
+       "font": "anton",
+       "size": 520,
+       "color": "lilac_light",
+       "style": "smash"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "type": "wordpop",
+   "t0": 52.63,
+   "t1": 55.16,
+   "params": {
+    "anchor": "right",
+    "y": 520,
+    "words": [
+     {
+      "t": 52.63,
+      "text": "you",
+      "font": "inter",
+      "size": 135,
+      "color": "brown"
+     },
+     {
+      "t": 53.01,
+      "text": "didn't",
+      "font": "inter",
+      "size": 135,
+      "color": "brown"
+     }
+    ]
+   }
+  },
+  {
+   "type": "wordpop",
+   "t0": 53.66,
+   "t1": 55.16,
+   "params": {
+    "anchor": "right",
+    "y": 760,
+    "words": [
+     {
+      "t": 53.66,
+      "text": "lose years",
+      "font": "anton",
+      "size": 280,
+      "color": "lilac",
+      "style": "smash"
+     }
+    ],
+    "strike_t": 54.3,
+    "strike_color": "brown"
+   }
+  },
+  {
+   "type": "wordpop",
+   "t0": 54.5,
+   "t1": 57.237,
+   "params": {
+    "anchor": "xy",
+    "x": 230,
+    "y": 150,
+    "maxw": 2400,
+    "words": [
+     {
+      "t": 54.5,
+      "text": "you",
+      "font": "ital",
+      "size": 230,
+      "color": "brown"
+     },
+     {
+      "t": 54.8,
+      "text": "just",
+      "font": "ital",
+      "size": 230,
+      "color": "brown"
+     }
+    ]
+   }
+  },
+  {
+   "type": "giant_behind",
+   "t0": 55.16,
+   "t1": 57.237,
+   "params": {
+    "text": "STOPPED WASTING",
+    "times": [
+     55.16,
+     55.76
+    ],
+    "size": 900,
+    "color": "lilac",
+    "cy": 760
+   }
+  },
+  {
+   "type": "wordpop",
+   "t0": 56.35,
+   "t1": 57.237,
+   "params": {
+    "anchor": "low",
+    "y": 1380,
+    "maxw": 2600,
+    "words": [
+     {
+      "t": 56.35,
+      "text": "more",
+      "font": "inter",
+      "size": 200,
+      "color": "brown"
+     },
+     {
+      "t": 56.72,
+      "text": "of",
+      "font": "inter",
+      "size": 200,
+      "color": "brown"
+     },
+     {
+      "t": 56.94,
+      "text": "them.",
+      "font": "ital",
+      "size": 260,
+      "color": "lilac"
+     }
+    ]
+   }
+  }
+ ]
+}
