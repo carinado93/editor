@@ -30,6 +30,37 @@ def text(ws: list[dict]) -> str:
     return " ".join(w["w"] for w in ws)
 
 
+def starred(ws: list[dict], em: list[int] | None = None) -> str:
+    """The words of a row as she edits them: 'you can *quit* the job' (stars = the big / emphasised word)."""
+    em = set(em or [])
+    return " ".join(f"*{w['w']}*" if i in em else w["w"] for i, w in enumerate(ws))
+
+
+def respell(ws: list[dict], say: str) -> tuple[list[dict], list[int] | None]:
+    """Her own text for a row, laid over the times of the spoken words. Same number of words → every word keeps
+    its own moment; more or fewer → they are spread over the same stretch of speech. Returns (words, starred
+    indices or None when she put no stars)."""
+    toks = [t for t in (say or "").split() if t.strip("*")]
+    if not toks or not ws:
+        return ws, None
+    em = [i for i, t in enumerate(toks) if len(t) > 2 and t.startswith("*") and t.rstrip(".,!?;:").endswith("*")]
+    clean = [t.replace("*", "") for t in toks]
+    n, m = len(clean), len(ws)
+    if n == m:
+        return [{**w, "w": t} for w, t in zip(ws, clean)], (em or None)
+    starts = []
+    for k in range(n):
+        pos = k * m / n
+        i = min(m - 1, int(pos))
+        nxt = ws[i + 1]["s"] if i + 1 < m else ws[i]["e"]
+        starts.append(ws[i]["s"] + (pos - i) * max(0.0, nxt - ws[i]["s"]))
+    out = []
+    for k, t in enumerate(clean):
+        e = starts[k + 1] if k + 1 < n else ws[-1]["e"]
+        out.append({**ws[min(m - 1, int(k * m / n))], "w": t, "s": round(starts[k], 3), "e": round(max(e, starts[k] + 0.05), 3)})
+    return out, (em or None)
+
+
 def strongest(ws: list[dict], em: list[int] | None = None) -> int:
     """Index (inside ws) of the word that carries the sentence."""
     if em:

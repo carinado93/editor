@@ -1160,3 +1160,27 @@ def test_the_hook_row_takes_her_own_start_and_stop_time(data):
     planner.retime(p, ws, 57.2, hook["id"], snap=True)                # back to the rule
     hook = p["rows"][0]
     assert hook["t0"] == 0.0 and hook["t1"] == t1
+
+
+def test_her_own_text_for_a_row_keeps_the_times_of_the_spoken_words(data):
+    """Her wish 15 Dec: the text of every effect can be changed, like in the normal effects."""
+    ws = ex_words()
+    p = planner.plan(ws, 57.2, use_llm=False)
+    r = next(r for r in p["rows"] if r["type"] == "wordpop" and r["w1"] - r["w0"] >= 2)
+    rid, t0, t1 = r["id"], r["t0"], r["t1"]
+    planner.retext(p, ws, 57.2, rid, "this is *mine* now okay")
+    r = next(x for x in p["rows"] if x["id"] == rid)
+    row = next(x for x in planner.table(p["rows"]) if x["id"] == rid)
+    assert row["own_text"] and row["say"] == "this is *mine* now okay"
+    shown = " ".join(x["text"] for x in row["screen"]).lower()
+    assert "mine" in shown and (r["t0"], r["t1"]) == (t0, t1)
+    assert not any("not spoken" in f for f in r["flags"])               # her own words are her decision
+    assert all(t0 - 0.01 <= it["t0"] <= t1 for it in r["items"])
+    planner.retext(p, ws, 57.2, rid, "")                                  # empty = her spoken words again
+    row = next(x for x in planner.table(p["rows"]) if x["id"] == rid)
+    assert not row["own_text"] and "mine" not in row["text"].lower()
+    hook = p["rows"][0]
+    with pytest.raises(UserError, match="same number"):
+        planner.retext(p, ws, 57.2, hook["id"], "give me a minute")
+    planner.retext(p, ws, 57.2, hook["id"], hook["spoken"].replace("minute", "MINUTE!"))
+    assert p["rows"][0]["items"]

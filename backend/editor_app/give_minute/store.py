@@ -247,6 +247,19 @@ def edit_time(sid: str, rid: str, start: float | None = None, end: float | None 
     return st
 
 
+def edit_text(sid: str, rid: str, text: str) -> dict:
+    """Her own text for a row (*word* = the big word; empty = her spoken words again)."""
+    def fn(st):
+        plan = _need_plan(st)
+        _fresh(sid, st)
+        planner.retext(plan, st["words"], st["video"]["info"]["duration"], rid, text)
+        _reset(st, plan=False)
+    st = update(sid, fn)
+    r = next((r for r in st["plan"]["rows"] if r["id"] == rid), None)
+    preview.request(sid, r["t0"] if r else None)
+    return st
+
+
 def accept_all(sid: str) -> dict:
     def fn(st):
         for r in _need_plan(st)["rows"]:

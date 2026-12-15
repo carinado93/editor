@@ -2771,3 +2771,7 @@ body.demo * { scroll-behavior: smooth; }
 .gm1-pv-line { flex-wrap: wrap; }
 .gm1-pv-prog { display: block; flex-basis: 100%; }
 .gm1-pv-prog .vs-bar { display: inline-block; width: 90px; vertical-align: middle; margin-right: 8px; }
+
+/* Give me 1 minute: her own text per row */
+.gm1-say { display: flex; align-items: center; gap: 8px; margin: 2px 0 6px; flex-wrap: wrap; }
+.gm1-say input { flex: 1 1 260px; min-width: 0; padding: 5px 9px; border: 1px solid var(--creme-2, #e4dccf); border-radius: 8px; font: inherit; background: #fff; }

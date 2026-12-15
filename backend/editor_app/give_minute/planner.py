@@ -127,6 +127,40 @@ def _row(words: list[dict], w0: int, w1: int, typ: str, variant: str | None, why
             "spoken": builders.text(words[w0:w1 + 1])}
 
 
+def own_words(r: dict, words: list[dict]) -> tuple[list[dict], list[int]]:
+    """The words a row is built from: the spoken ones, or her own text on their times (+ the emphasised indices)."""
+    ws = words[r["w0"]:r["w1"] + 1]
+    em = list(r.get("em") or [])
+    if not r.get("say"):
+        return ws, em
+    new, stars = builders.respell(ws, r["say"])
+    if r["type"] == "hook" and len(new) != len(ws):       # the hook template needs its word positions
+        return ws, em
+    if stars is not None:
+        em = stars
+    elif len(new) != len(ws):
+        em = sorted({min(len(new) - 1, round(e * len(new) / max(1, len(ws)))) for e in em})
+    return new, em
+
+
+def retext(plan: dict, words: list[dict], duration: float, rid: str, say: str) -> dict:
+    """Her own text for a row (empty or unchanged = the spoken words again). *word* = the big word."""
+    r = next((r for r in plan["rows"] if r["id"] == rid), None)
+    if r is None:
+        raise UserError("This row does not exist (any more).")
+    ws = words[r["w0"]:r["w1"] + 1]
+    say = " ".join((say or "").split())[:400]
+    if not say.replace("*", "").strip() or say == builders.starred(ws, r.get("em")) or say == builders.text(ws):
+        r.pop("say", None)
+    else:
+        if r["type"] == "hook" and len(builders.respell(ws, say)[0]) != len(ws):
+            raise UserError(f"The hook template needs the same number of words as you say ({len(ws)}). "
+                            "You can change the spelling of each word, not add or remove words.")
+        r["say"] = say
+    plan["rows"] = finish(plan["rows"], words, duration, builders.find_hook(words))
+    return plan
+
+
 def finish(rows: list[dict], words: list[dict], duration: float, hook: dict | None, extra_hold: float = 0.0) -> list[dict]:
     """Give every row its times and build its timeline entries. A row stays until the next one starts."""
     rows = sorted(rows, key=lambda r: r["w0"])
@@ -147,12 +181,12 @@ def finish(rows: list[dict], words: list[dict], duration: float, hook: dict | No
             r["t1"] = round(min(duration + 0.05, r["t0"] + max(MIN_ROW, words[r["w1"]]["e"] - words[r["w0"]]["s"] + 0.4)), 2)
         if r.get("end") is not None:           # her own stop time (the hook too)
             r["t1"] = round(min(duration + 0.05, max(float(r["end"]), r["t0"] + 0.3)), 2)
-        ws = words[r["w0"]:r["w1"] + 1]
+        ws, em = own_words(r, words)
+        r["say_default"] = builders.starred(words[r["w0"]:r["w1"] + 1], r.get("em"))
         if dt:                                 # moved by her: every word keeps its distance to the row's start
             ws = [{**w, "s": max(0.0, w["s"] + dt), "e": max(0.05, w["e"] + dt)} for w in ws]
         if r["type"] == "hook":
-            hw = words if not dt else [({**w, "s": max(0.0, w["s"] + dt), "e": max(0.05, w["e"] + dt)} if k <= r["w1"] else w)
-                                       for k, w in enumerate(words)]
+            hw = words[:r["w0"]] + ws + words[r["w1"] + 1:]      # her own spelling + her own shift, if any
             r["items"], topic = builders.hook_items(hw, hook, r["t1"])
             if dt or r.get("end") is not None:  # her own times: nothing of the hook outside of them
                 kept = []
@@ -168,7 +202,7 @@ def finish(rows: list[dict], words: list[dict], duration: float, hook: dict | No
             if r["type"] == "giant_behind":
                 opts.setdefault("color", "lilac" if n_giant % 2 == 0 else "brown")
                 n_giant += 1
-            r["items"] = builders.build(r["type"], r["variant"], ws, r["t1"], r.get("em"), opts)
+            r["items"] = builders.build(r["type"], r["variant"], ws, r["t1"], em, opts)
             if r.get("punch"):
                 r["items"].append({"type": "punch", "t0": r["t0"], "t1": r["t1"], "params": {"zoom": r["punch"]}})
             r["text"] = builders.on_screen(r["items"])
@@ -206,7 +240,7 @@ def verify(rows: list[dict], words: list[dict], duration: float) -> list[list[st
             out.append(probs)
             continue
         dt = float(r.get("dt") or 0.0)
-        ws = words[r["w0"]:r["w1"] + 1]
+        ws = own_words(r, words)[0]            # her own text counts as "spoken" here: it is her decision
         spoken = [(t, w["s"] + dt) for w in ws for t in _tok(w["w"])]
         foreign, early, late = [], [], []
         for part in builders.screen_parts(r["items"]):
@@ -553,6 +587,7 @@ def table(rows: list[dict]) -> list[dict]:
         elif r.get("variant") and r["type"] in ("wordpop", "giant_behind"):
             label += f" · {r['variant'].replace('_', ' + ')}"
         out.append({"id": r["id"], "t0": r["t0"], "t1": r["t1"], "spoken": r["spoken"], "type": r["type"],
+                    "say": r.get("say") or r.get("say_default") or r["spoken"], "own_text": bool(r.get("say")),
                     "variant": r["variant"], "effect": label + (" + punch-in" if r.get("punch") else ""),
                     "text": r.get("text", ""), "why": r["why"], "status": r.get("status", "proposed"),
                     "screen": builders.screen_parts(r.get("items") or []) if r["type"] != "hook" else [],

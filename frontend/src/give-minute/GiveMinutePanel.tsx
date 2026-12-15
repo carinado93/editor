@@ -152,6 +152,12 @@ export function GiveMinutePanel({ pid, cutKey, onClose }: { pid: string; cutKey:
                       onPlay={stale ? undefined : () => gm1Bus.seek(r.t0, true, r.t1)}
                       time={bus.time} onTime={(body) => rowTime(r.id, body)}
                       onOpen={() => setOpen(open === r.id ? null : r.id)}
+                      onText={(text) => void act(async () => {
+                        const v = await api.gm1RowText(sid, r.id, text);
+                        const nr = v.plan?.rows.find((x) => x.id === r.id);
+                        if (nr) gm1Bus.seek(nr.still_t, false);
+                        return v;
+                      })}
                       onAct={(action, type, variant) => {
                         setOpen(null);
                         void act(async () => {
@@ -281,7 +287,8 @@ export function GiveMinutePanel({ pid, cutKey, onClose }: { pid: string; cutKey:
   );
 }
 
-function PlanRow({ r, open, busy, menu, now, time: playhead, onPlay, onOpen, onAct, onTime }: {
+function PlanRow({ r, open, busy, menu, now, time: playhead, onPlay, onOpen, onAct, onTime, onText }: {
+  onText: (text: string) => void;
   r: Gm1Row; open: boolean; busy: boolean; menu: { type: string; variant: string; label: string }[];
   now: boolean; time: number; onPlay?: () => void; onOpen: () => void; onAct: (action: string, type?: string, variant?: string) => void;
   onTime: (body: { start?: number; end?: number; snap?: boolean }) => void;
@@ -296,6 +303,9 @@ function PlanRow({ r, open, busy, menu, now, time: playhead, onPlay, onOpen, onA
     else if (sb) onTime({ end: b });
   };
   const deleted = r.status === "deleted";
+  const [say, setSay] = useState(r.say);
+  useEffect(() => { setSay(r.say); }, [r.say]);
+  const saveText = () => { if (say.trim() !== r.say) onText(say.trim()); };
   return (
     <>
       <tr className={`gm1-row ${r.status} ${now ? "now" : ""}`}>
@@ -331,6 +341,16 @@ function PlanRow({ r, open, busy, menu, now, time: playhead, onPlay, onOpen, onA
           <td colSpan={5}>
             {(
               <>
+                <div className="gm1-say">
+                  <label className="small muted" htmlFor={`gm1-say-${r.id}`}>Text</label>
+                  <input id={`gm1-say-${r.id}`} value={say} disabled={busy} spellCheck={false}
+                    title="The words this effect shows. Change them as you like. *word* = the big word. Enter saves."
+                    onChange={(e) => setSay(e.target.value)} onBlur={saveText}
+                    onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); if (e.key === "Escape") setSay(r.say); e.stopPropagation(); }} />
+                  {r.own_text
+                    ? <button className="link small" disabled={busy} title="Show exactly the words you say again" onClick={() => onText("")}>↺ my spoken words</button>
+                    : <span className="small muted" title="Some effects pick their big word by their own rule (for example the last word on a brown card).">*word* = big word, where the effect has one</span>}
+                </div>
                 <TimeRange start={r.t0} end={r.t1} now={playhead} disabled={busy} onChange={change} />
                 <span className="gm1-nudge small" title="Move the start a little earlier / later">
                   <button className="link" disabled={busy || r.t0 <= 0.001} aria-label="Start 0.1 seconds earlier" onClick={() => change(Math.max(0, r.t0 - 0.1), 0)}>−0.1 s</button>

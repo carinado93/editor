@@ -2254,6 +2254,19 @@ def gm1_row_time(pid: str, rid: str, body: Gm1TimeBody):
     return store.view(pid)
 
 
+class Gm1TextBody(BaseModel):
+    text: str = ""
+
+
+@app.put("/api/projects/{pid}/gm1/row/{rid}/text")
+def gm1_row_text(pid: str, rid: str, body: Gm1TextBody):
+    """Her own text for a row; *word* marks the big word, empty = her spoken words again."""
+    from .give_minute import store
+
+    store.edit_text(pid, rid, body.text)
+    return store.view(pid)
+
+
 @app.post("/api/projects/{pid}/gm1/accept-all")
 def gm1_accept_all(pid: str):
     from .give_minute import store

@@ -672,3 +672,13 @@ All drawn from scratch in Carina's colours/fonts – no CapCut assets (templates
   are clipped to her times; snap brings the rule back). Frame-0 text stays the default.
 - Not checked on Windows / her 60 fps original; why her PC stayed at "0 of 17" is not known – the new detail text
   should show it.
+
+## 15 Dec 2026 – Give me 1 minute: her own text per row
+
+- Every row (hook too) has a "Text" field under it, prefilled with her spoken words (`*word*` = emphasised word).
+  Saved with Enter / on leaving the field; "↺ my spoken words" brings the transcript back.
+- `builders.respell` lays her text over the times of the spoken words (same count → 1:1, else spread over the same
+  stretch); `planner.own_words` / `retext`; row field `say`; route `PUT /gm1/row/{rid}/text`.
+- The hook only takes the same number of words (the template needs the word positions). The speech check does not
+  flag her own words as "not spoken". Stars only matter in effects that use `strongest()` (giant word, smash, stamp …);
+  brown cards pick their big word by position.
