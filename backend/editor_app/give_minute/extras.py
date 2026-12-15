@@ -18,7 +18,6 @@ from .. import fsutil
 from . import builders, draw, masks
 
 TW, TH = 3840, 2160
-OX = 980                       # the photo starts here; left of it is the soft blur
 MAX_BYTES = 2_000_000          # YouTube limit for thumbnails
 
 
@@ -49,9 +48,12 @@ def promise_lines(words: list[dict], hook: dict | None) -> list[str]:
     return [" ".join(txt[:cut]), " ".join(txt[cut:])]
 
 
-def thumbnail(photo: Image.Image, topic: str, lines: list[str], mask_fn=None) -> Image.Image:
-    """The series thumbnail at 3840×2160 (save with `save_thumbnail`). mask_fn(rgb) → uint8 mask (tests)."""
+def thumbnail(photo: Image.Image, topic: str, lines: list[str], mask_fn=None, face_cx: float | None = None) -> Image.Image:
+    """The series thumbnail at 3840×2160 (save with `save_thumbnail`). mask_fn(rgb) → uint8 mask (tests).
+    face_cx = where her face is in the picture (0…1 of the width); then the picture is pushed right so that she
+    stands at about 3/4 and the text has the left side for itself (frames of the video have her in the middle)."""
     crop = _fit(photo)
+    OX = 980 if face_cx is None else int(min(1900, max(700, 0.76 * TW - face_cx * TW)))
     strip = crop.crop((0, 0, int(TW * 0.12), TH)).resize((OX + 400, TH), Image.BICUBIC).filter(ImageFilter.GaussianBlur(30))
     canvas = Image.new("RGB", (TW, TH))
     canvas.paste(strip, (0, 0))
@@ -135,7 +137,6 @@ def _clean(s: str, warnings: list[str]) -> str:
 def fallback_texts(topic: str, transcript: str) -> dict:
     t = topic.lower() or "this"
     T = t.title()
-    sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+", transcript) if s.strip()]
     return {
         "titles": [f"Give me 1 minute and I'll change how you feel about {t}",
                    f"{T}: what nobody tells you (1 minute)",
@@ -147,7 +148,7 @@ def fallback_texts(topic: str, transcript: str) -> dict:
                         "This video is not medical advice."),
         "hashtags": [t.replace(" ", ""), "giveme1minute", "mindset", "selfgrowth", "motivation"],
         "tags": [t, f"{t} motivation", "give me 1 minute", "1 minute motivation", "mindset", "self growth",
-                 "personal development", "coaching", "carina dorca"] + ([sents[0][:40]] if sents else []),
+                 "personal development", "coaching", "carina dorca"],
     }
 
 

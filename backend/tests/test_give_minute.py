@@ -1,0 +1,505 @@
+"""Give me 1 minute: subtitles and word times, layout rules, planner (rules + Claude + learning), every effect,
+sound, thumbnail/texts, the order plan → stills → approval → render, and a real render of a small video."""
+import json
+import subprocess
+from pathlib import Path
+
+import numpy as np
+import pytest
+from PIL import Image
+
+from editor_app import media
+from editor_app.errors import UserError
+from editor_app.give_minute import analysis, builders, effects, extras, planner, render, sound, srt, store
+from editor_app.give_minute.draw import Ctx
+
+EX = Path(__file__).resolve().parents[2] / "vorlagen" / "give-me-1-minute"
+NO_FB = {"rules": [], "corrections": {}}
+
+
+def ex_words(name="beispiel_starting_over.srt"):
+    return srt.words(srt.parse((EX / name).read_text(encoding="utf-8-sig")))
+
+
+@pytest.fixture()
+def data(tmp_path, monkeypatch):
+    """Projects and learning files in a temp folder; no Claude key; hashtags are not 'learned' into her data."""
+    from editor_app import claude, meta
+    monkeypatch.setattr(store, "BASE", tmp_path)
+    monkeypatch.setattr(planner, "DATA", tmp_path)
+    monkeypatch.setattr(claude, "available", lambda: False)
+    monkeypatch.setattr(meta, "learn_hashtags", lambda *a, **k: None)
+    return tmp_path
+
+
+class FakeMasks:
+    """A 'person' in the middle of the picture."""
+
+    def ensure(self, frames, progress=None):
+        pass
+
+    def get(self, fi, W, H):
+        m = np.zeros((H, W, 1), np.float32)
+        m[H // 4:, W * 3 // 8:W * 5 // 8] = 1.0
+        return m
+
+
+def renderer(tl, W=640, H=360, dur=60.0, face=(0.42, 0.25, 0.16, 0.28), masks=None):
+    faces = analysis.FaceTrack([[t, face[0] * W, face[1] * H, face[2] * W, face[3] * H] for t in np.arange(0, dur + 1, 0.5)], W, H)
+    return render.Renderer(tl, W, H, 30.0, dur, faces, analysis.DarkMap([[255]]), masks or FakeMasks())
+
+
+def grey(W=640, H=360):
+    return np.full((H, W, 3), (150, 140, 130), np.uint8)
+
+
+# ---------------------------------------------------------------- subtitles and word times
+
+def test_srt_parsing_tolerates_bom_crlf_and_tags():
+    text = "﻿1\r\n00:00:00,000 --> 00:00:02,000\r\n<i>give me</i> one minute\r\n\r\n2\r\n00:00:02,500 --> 00:00:04,000\r\nand I will\r\nchange it\r\n\r\n"
+    e = srt.parse(text)
+    assert [x["text"] for x in e] == ["give me one minute", "and I will change it"]
+    assert (e[0]["s"], e[0]["e"], e[1]["s"]) == (0.0, 2.0, 2.5)
+    with pytest.raises(UserError):
+        srt.parse("nothing here")
+
+
+def test_word_times_are_estimated_inside_their_entry_and_in_order():
+    ws = srt.words(srt.parse("1\n00:00:01,000 --> 00:00:03,000\nhi extraordinary you\n\n2\n00:00:03,000 --> 00:00:04,000\nok\n"))
+    assert [w["w"] for w in ws] == ["hi", "extraordinary", "you", "ok"]
+    assert ws[0]["s"] == 1.0 and abs(ws[2]["e"] - 3.0) < 0.01 and ws[3]["seg"] != ws[0]["seg"]
+    assert all(a["s"] <= a["e"] <= b["s"] + 1e-6 for a, b in zip(ws, ws[1:]))
+    assert ws[1]["e"] - ws[1]["s"] > ws[0]["e"] - ws[0]["s"]          # long word = more time
+    assert all(w["est"] for w in ws)
+
+
+def test_heard_words_replace_the_estimate():
+    ws = srt.words(srt.parse("1\n00:00:00,000 --> 00:00:04,000\ngive me one minute\n"))
+    heard = [{"w": "Give", "s": 0.5, "e": 0.7}, {"w": "me", "s": 0.7, "e": 0.9}, {"w": "minute.", "s": 3.0, "e": 3.6}]
+    out, share = srt.align(ws, heard)
+    assert share == 0.75 and out[0]["s"] == 0.5 and out[3]["s"] == 3.0
+    assert 0.9 <= out[2]["s"] <= 3.0                                   # "one" was not heard → between its neighbours
+    assert all(a["s"] <= b["s"] for a, b in zip(out, out[1:]))
+
+
+# ---------------------------------------------------------------- effects: every one draws, at any size
+
+def approved():
+    return json.loads((EX / "timeline_starting_over.json").read_text(encoding="utf-8"))["timeline"]
+
+
+def test_every_effect_type_and_cutaway_variant_draws_a_frame():
+    """One rendered frame per effect (the conventions' test frame), from the approved plan + the two rule plans."""
+    tls = [approved()]
+    for name, dur in (("beispiel_starting_over.srt", 57.2), ("beispiel_anxiety.srt", 66.4)):
+        ws = ex_words(name)
+        p = planner.plan_rules(ws, dur, [], NO_FB)
+        tls.append(planner.timeline(p["rows"], dur, p["hook_end"]))
+    ws = ex_words()
+    for typ in builders.BUILDERS:                                   # every builder on a real sentence
+        tls.append(builders.build(typ, "", ws[14:28], ws[28]["s"], [], {}))
+    for v in effects.CUTAWAY_VARIANTS:
+        tls.append(builders.build("cutaway", v, ws[158:164], ws[164]["s"], [], {}))
+    seen, variants = set(), set()
+    for tl in tls:
+        r = renderer(tl)
+        for it in tl:
+            t = min(it["t1"] - 0.08, it["t0"] + 4.0)
+            src = grey()
+            src[::8] = 90                                          # stripes, so blur and zoom change the picture too
+            out = r.frame(src.copy(), int(round(t * 30)))
+            assert out.shape == (360, 640, 3) and out.dtype == np.uint8
+            if it["type"] != "punch" or it["params"].get("zoom", 1) > 1.01:
+                assert np.abs(out.astype(int) - src).sum() > 0, it["type"]
+            seen.add(it["type"])
+            if it["type"] == "cutaway":
+                variants.add(it["params"]["variant"])
+    assert seen == set(effects.TYPES), set(effects.TYPES) - seen
+    assert variants == set(effects.CUTAWAY_VARIANTS)
+    assert set(effects.DESCRIBE) == set(effects.TYPES)
+
+
+def test_approved_values_scale_from_4k_to_any_size():
+    for W, H in ((3840, 2160), (1280, 720), (640, 360), (1080, 1920)):
+        ctx = Ctx(W, H, 30.0, 60.0, timer_start=4.0)
+        assert abs(ctx.s(950) - 950 * min(W / 3840, H / 2160)) <= 1
+        x0, y0, x1, y1 = ctx.timer_box()
+        assert x0 > W * 0.6 and y0 > H * 0.7 and x1 <= W and y1 <= H   # the timer sits bottom right
+    r = renderer(approved(), 1080, 1920, 57.2)
+    assert r.frame(np.full((1920, 1080, 3), 140, np.uint8), 60).shape == (1920, 1080, 3)
+
+
+def test_giant_word_is_behind_the_person_and_in_front_without_mask_is_counted():
+    tl = [{"type": "giant_behind", "t0": 0.0, "t1": 3.0, "params": {"text": "MINUTE", "times": [0.0], "size": 950, "color": "lilac"}}]
+    r = renderer(tl)
+    out = r.frame(grey(), 45)
+    person = out[100:, 245:395]
+    assert np.abs(person.astype(int) - (150, 140, 130)).max() <= 2            # she is untouched
+    assert (np.abs(out[:, :200].astype(int) - (150, 140, 130)).sum(axis=2) > 60).any()   # the word is there, left of her
+
+    class NoMasks(FakeMasks):
+        def get(self, fi, W, H):
+            return None
+    r2 = renderer(tl, masks=NoMasks())
+    r2.frame(grey(), 45)
+    assert r2.missing_masks == 1
+
+
+def test_timer_counts_down_to_zero_at_the_end():
+    r = renderer([{"type": "timer", "t0": 4.0, "t1": 57.3, "params": {}}], dur=57.2)
+    a, b, c = (r.frame(grey(), fi) for fi in (60, 600, 1715))
+    assert np.array_equal(a, grey())                                   # no timer during the hook
+    assert not np.array_equal(b, grey()) and not np.array_equal(b, c)
+
+
+# ---------------------------------------------------------------- layout rules
+
+@pytest.mark.parametrize("face", [(0.42, 0.25, 0.16, 0.28), (0.30, 0.20, 0.18, 0.32), (0.55, 0.30, 0.15, 0.27), (0.44, 0.10, 0.2, 0.36)])
+@pytest.mark.parametrize("size", [(1280, 720), (640, 360)])
+def test_text_is_never_over_the_face_never_cut_off_and_clear_of_the_timer(face, size):
+    W, H = size
+    ws = ex_words()
+    p = planner.plan_rules(ws, 57.2, [], NO_FB)
+    tl = [it for it in planner.timeline(p["rows"], 57.2, p["hook_end"])
+          if it["type"] in ("wordpop", "typewriter_low", "stack_tl", "smash", "timer")]
+    tl += [it for it in approved() if it["type"] == "wordpop"]
+    r = renderer(tl, W, H, 57.2, face)
+    checked = 0
+    for it in tl:
+        if it["type"] == "timer":
+            continue
+        t = min(it["t1"] - 0.05, 57.1)
+        r.ctx.boxes = []
+        r.frame(np.full((H, W, 3), 140, np.uint8), int(round(t * 30)))
+        fc = effects.face_core(r.ctx, t)
+        fc = (fc[0] + 2, fc[1] + 2, fc[2] - 2, fc[3] - 2)             # 2 px measuring tolerance
+        tb = r.ctx.timer_box() if t >= 4.2 else None
+        if tb:                       # timer_box has a 30 px (at 4K) safety margin around the pill; allow 2/3 of it
+            m = 20 * r.ctx.k
+            tb = (tb[0] + m, tb[1] + m, tb[2], tb[3])
+        for tag, x0, y0, x1, y1 in r.ctx.boxes:
+            if tag not in ("text", "wordpop", "typewriter_low", "stack_tl", "smash"):
+                continue
+            checked += 1
+            assert x0 >= -1 and y0 >= -1 and x1 <= W + 1 and y1 <= H + 1, (it["type"], "cut off", (x0, y0, x1, y1))
+            assert not effects._hit((x0, y0, x1, y1), fc), (it["type"], "over the face", t)
+            if tb:
+                assert not effects._hit((x0, y0, x1, y1), tb), (it["type"], "behind the timer", t)
+    assert checked > 60
+
+
+# ---------------------------------------------------------------- planner
+
+@pytest.mark.parametrize("name,dur,topic", [("beispiel_starting_over.srt", 57.2, "STARTING OVER"), ("beispiel_anxiety.srt", 66.4, "ANXIETY")])
+def test_rule_planner_makes_a_complete_plan_without_any_ai(name, dur, topic):
+    ws = ex_words(name)
+    p = planner.plan_rules(ws, dur, [], NO_FB)
+    rows = p["rows"]
+    assert p["source"] == "rules" and p["topic"] == topic and rows[0]["type"] == "hook"
+    assert rows[0]["w0"] == 0 and rows[-1]["w1"] == len(ws) - 1
+    assert all(a["w1"] + 1 == b["w0"] for a, b in zip(rows, rows[1:]))            # every word, once
+    kinds = [planner.kind(r) for r in rows[1:]]
+    assert not any(a == b == c for a, b, c in zip(kinds, kinds[1:], kinds[2:]))   # never 3× the same in a row
+    assert kinds.count("typewriter_low") <= 4
+    assert 1 <= sum(k == "blur_push" for k in kinds) <= 2
+    assert 3 <= sum(k.startswith("cutaway") for k in kinds) <= 6
+    assert rows[-1]["type"] == "giant_behind"                                     # closing sentence
+    assert all(r["t1"] - r["t0"] >= 1.15 for r in rows)
+    assert sum(bool(r["alts"]) for r in rows) >= 5                               # alternatives for the key spots
+    tl = planner.timeline(rows, dur, p["hook_end"])
+    assert tl and all(set(it) >= {"type", "t0", "t1", "params"} and it["type"] in effects.TYPES for it in tl)
+    assert [it for it in tl if it["type"] == "timer"][0]["t0"] == p["hook_end"]
+    tab = planner.table(rows)
+    assert set(tab[1]) >= {"t0", "spoken", "effect", "text", "why", "alts"} and all(r["text"] for r in tab)
+    # only her spoken words appear on screen
+    said = {srt.norm(w["w"]) for w in ws} | {"0", "…"}
+    for it in tl:
+        for tok in builders.on_screen([it]).replace("·", " ").split():
+            n = srt.norm(tok)
+            assert not n or n in said or n.rstrip("s") in said or n.isdigit() or n in ("years", "year", "sec"), (it["type"], tok)
+
+
+def test_rules_pick_the_matching_picture():
+    ws = ex_words()
+    by = {r["spoken"].split()[0] + " " + r["spoken"].split()[1]: r for r in planner.plan_rules(ws, 57.2, [], NO_FB)["rows"]}
+    assert planner.kind(by["starting over"]) == "cutaway/book"            # book / chapter metaphor
+    assert by["guess what"]["type"] == "stamp"                            # "that voice is lying"
+    assert by["ever since"]["type"] == "loading"                          # "you're evolving"
+    assert by["I left"]["type"] == "counter"                              # "10 year"
+    assert planner.kind(by["I wasn't"]) == "cutaway/flip"                 # reframe
+    assert planner.kind(by["saying is"]) == "cutaway/split"               # two sides
+
+
+def test_without_a_claude_key_the_rules_are_used_and_the_plan_says_so(data):
+    p = planner.plan(ex_words(), 57.2)
+    assert p["source"] == "rules" and "not by Claude" in p["notes"][0] and "no Claude key" in p["notes"][0]
+    p = planner.plan(ex_words(), 57.2, ask=lambda prompt: (_ for _ in ()).throw(RuntimeError("offline")))
+    assert p["source"] == "rules" and "offline" in p["notes"][0]
+
+
+def test_claude_answer_is_used_and_made_safe(data):
+    ws = ex_words()
+    seen = {}
+
+    def ask(prompt):
+        seen["p"] = prompt
+        rows = [{"w0": 14, "w1": 27, "type": "paper_notes", "variant": "", "emphasis": [], "why": "List", "alts": [
+                    {"type": "stack_tl", "variant": "", "why": "also a list"}, {"type": "nonsense", "variant": "", "why": "x"}]},
+                {"w0": 28, "w1": 46, "type": "explosion", "variant": "", "emphasis": [], "why": "invalid", "alts": []},
+                {"w0": 47, "w1": 62, "type": "cutaway", "variant": "wobble", "emphasis": [51], "why": "zero", "alts": []},
+                {"w0": 60, "w1": 120, "type": "typewriter_low", "variant": "", "emphasis": [], "why": "overlaps", "alts": []},
+                {"w0": 121, "w1": 400, "type": "giant_behind", "variant": "full", "emphasis": [171], "why": "ending", "alts": []}]
+        return {"rows": rows}
+    p = planner.plan(ws, 57.2, ask=ask)
+    rows = p["rows"]
+    assert p["source"] == "claude" and p["notes"] == [] and rows[0]["type"] == "hook"
+    assert "[14]you" in seen["p"] and "Approved example: Starting over" in seen["p"] and "Approved example: Anxiety" in seen["p"]
+    assert all(a["w1"] + 1 == b["w0"] for a, b in zip(rows, rows[1:])) and rows[-1]["w1"] == len(ws) - 1
+    assert all(r["type"] in effects.TYPES or r["type"] == "hook" for r in rows)
+    assert rows[1]["alts"] == [{"type": "stack_tl", "variant": "", "why": "also a list"}]
+    assert rows[2]["type"] == "wordpop"                                    # the invalid row's words are still shown
+    assert planner.kind(rows[3]) == "cutaway/J"                            # unknown variant → default
+    assert "WASTING" in rows[-1]["text"]                                   # emphasis → the giant word
+
+
+def test_examples_for_claude_cover_their_transcripts():
+    for name in ("starting_over", "anxiety"):
+        e = planner._load_example(name)
+        ws = ex_words(f"beispiel_{name}.srt")
+        assert e["rows"][-1]["w1"] == len(ws) - 1
+        assert all(a["w1"] + 1 == b["w0"] for a, b in zip(e["rows"], e["rows"][1:]))
+        assert all(r["type"] in effects.TYPES for r in e["rows"])
+
+
+def test_feedback_is_remembered_and_used_next_time(data):
+    planner.add_feedback({"action": "note", "note": "staying statt saying"})
+    planner.add_feedback({"action": "note", "note": "text gone too fast"})
+    planner.add_feedback({"action": "note", "note": "zu viele Sounds"})
+    for _ in range(2):
+        planner.add_feedback({"action": "delete", "from": "stamp", "spoken": "x"})
+        planner.add_feedback({"action": "swap", "from": "loading", "to": "smash", "spoken": "y"})
+    fb = json.loads((data / "feedback_rules.json").read_text(encoding="utf-8"))
+    assert fb["corrections"] == {"saying": "staying"} and len(fb["rules"]) == 7
+    lrn = planner.learned()
+    assert lrn["avoid"] == ["stamp"] and lrn["prefer"] == {"loading": "smash"} and lrn["extra_hold"] > 0 and lrn["fewer_sounds"]
+    p = planner.plan(ex_words(), 57.2)
+    assert not any(r["type"] in ("stamp", "loading") for r in p["rows"])
+    assert any("staying" in r["spoken"] for r in p["rows"]) and not any("saying" in r["spoken"].split() for r in p["rows"])
+
+
+def test_history_asks_for_three_new_elements(data):
+    ws = ex_words()
+    first = planner.plan_rules(ws, 57.2, [], NO_FB)
+    planner.add_history("g1", first["topic"], first["rows"])
+    hist = json.loads((data / "history.json").read_text(encoding="utf-8"))
+    assert hist[0]["sid"] == "g1" and "paper_notes" in hist[0]["effects"]
+    again = planner.plan_rules(ws, 57.2, hist, NO_FB)
+    new = {planner.kind(r) for r in again["rows"][1:]} - set(hist[0]["effects"])
+    assert len(new) >= 3 or any("new compared with your last video" in n or "are new compared" in n for n in again["notes"])
+    assert any("did not have" in c for c in planner.check(first["rows"], 57.2, hist))
+    assert not any("did not have" in c for c in planner.check(first["rows"], 57.2, []))
+
+
+def test_checks_flag_broken_mix():
+    ws = ex_words()
+    rows = planner.plan_rules(ws, 57.2, [], NO_FB)["rows"]
+    for r in rows[1:6]:
+        r["type"], r["variant"] = "typewriter_low", ""
+    out = " ".join(planner.check(rows, 57.2, []))
+    assert "three times in a row" in out and "typewriter" in out
+
+
+# ---------------------------------------------------------------- sound
+
+def test_sounds_only_on_big_moments_and_the_voice_stays():
+    tl = approved()
+    ev = sound.events(tl, 57.2)
+    kinds = [k for _t, k in ev]
+    assert 10 <= len(ev) <= 20 and "tick" not in kinds and "swish" not in kinds
+    assert kinds.count("boom") == 5 and kinds.count("paper") == 1 and kinds.count("bang") <= 4
+    assert len(sound.events(tl, 57.2, fewer=True)) <= 12
+    voice = np.zeros((sound.SR * 6, 2), np.float32)
+    voice[:, 0] = voice[:, 1] = 0.5 * np.sin(np.arange(sound.SR * 6) * 2 * np.pi * 220 / sound.SR)
+    m_only, ev0 = sound.mix(voice, "music", tl, 6.0)
+    both, ev1 = sound.mix(voice, "music_sfx", tl, 6.0)
+    assert ev0 == [] and len(ev1) >= 1 and m_only.shape == voice.shape and np.abs(both).max() <= 1.0
+    music = m_only - np.tanh(voice * 1.05) / np.tanh(1.05)
+    assert 0.001 < np.sqrt((music ** 2).mean()) < 0.25 * np.sqrt((voice ** 2).mean())   # clearly under the voice
+
+
+# ---------------------------------------------------------------- thumbnail and texts
+
+def test_thumbnail_is_1920_wide_under_2_mb_with_the_topic_behind_her(tmp_path):
+    photo = Image.new("RGB", (2400, 1600), (200, 190, 180))
+
+    def mask(rgb):
+        m = np.zeros(rgb.shape[:2], np.uint8)
+        m[300:, 1300:1700] = 255
+        return m
+    ws = ex_words()
+    lines = extras.promise_lines(ws, builders.find_hook(ws))
+    assert lines == ["I'LL CHANGE HOW YOU", "FEEL ABOUT"]
+    img = extras.thumbnail(photo, "STARTING OVER", lines, mask_fn=mask)
+    info = extras.save_thumbnail(img, tmp_path / "t.jpg")
+    out = Image.open(tmp_path / "t.jpg")
+    assert out.size == (1920, 1080) and info["bytes"] < 2_000_000
+    a = np.asarray(out).astype(int)
+    lilac = (np.abs(a - (122, 100, 158)).sum(axis=2) < 40)
+    assert lilac[500:1000, 60:900].sum() > 20000                       # the giant topic word, left
+    assert lilac[400:, 1320:1680].sum() == 0                           # never on her
+
+
+def test_texts_fall_back_to_templates_and_say_so(data):
+    t = extras.texts("STARTING OVER", "give me one minute and I will change how you feel about starting over")
+    assert t["source"] == "templates" and "not from Claude" in t["warnings"][0]
+    assert len(t["hashtags"]) == 5 and all(h.startswith("#") for h in t["hashtags"]) and len(set(t["hashtags"])) == 5
+    assert len(t["titles"]) == 5 and t["titles"][0].startswith("Give me 1 minute") and 5 <= len(t["tags"]) <= 15
+
+
+def test_texts_from_claude_are_cleaned(data):
+    t = extras.texts("ANXIETY", "…", ask=lambda p: {
+        "titles": ["Give me 1 minute", "This will cure your anxiety"], "hashtags": ["anxiety", "#Mindset", "a b"],
+        "description": "A calm start. This heals anxiety guaranteed.\nSmall steps help.", "tags": ["anxiety", "#coach"]})
+    assert t["source"] == "claude" and t["titles"] == ["Give me 1 minute"]
+    assert t["description"] == "A calm start.\nSmall steps help." and len(t["hashtags"]) == 5
+    assert any("healing promise" in w for w in t["warnings"]) and t["tags"] == ["anxiety", "coach"]
+
+
+# ---------------------------------------------------------------- the order: plan → stills → her OK → render
+
+def make_video(path: Path, seconds=3, size="320x180"):
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", f"testsrc2=s={size}:d={seconds}:r=30",
+                    "-f", "lavfi", "-i", f"sine=frequency=440:duration={seconds}", "-shortest", "-c:v", "libx264",
+                    "-pix_fmt", "yuv420p", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
+                    "-color_range", "tv", "-crf", "12", "-c:a", "aac", str(path)], check=True)
+
+
+SRT_SHORT = ("1\n00:00:00,000 --> 00:00:01,200\ngive me one minute\n\n2\n00:00:01,200 --> 00:00:02,000\nand I will change how you feel about fear\n\n"
+             "3\n00:00:02,000 --> 00:00:03,000\nyou never stop anyway\n")
+
+
+def project(data, monkeypatch) -> str:
+    sid = store.create("Test")["sid"]
+    src = data / "src.mp4"
+    make_video(src)
+    store.write_chunk(sid, "upload01", 0, src.read_bytes())
+    store.finish_upload(sid, "upload01", "my video.mp4")
+    store.set_srt(sid, "my.srt", SRT_SHORT.encode())
+    monkeypatch.setattr(store, "_heard", lambda *a, **k: (None, "not installed"))
+    monkeypatch.setattr(analysis, "analyse", lambda video, info, progress=None: {
+        "version": analysis.VERSION, "w": 320, "h": 180, "faces": [[0, 130, 40, 60, 60], [3, 130, 40, 60, 60]],
+        "face_source": "test", "dark": [[255]], "warnings": []})
+    monkeypatch.setattr(store.masks, "MaskStore", lambda *a, **k: FakeMasks())
+    monkeypatch.setattr(store, "_set_job", lambda *a, **k: None)
+    monkeypatch.setattr(store.extras, "thumbnail", lambda photo, topic, lines, **k: Image.new("RGB", (3840, 2160), (90, 80, 70)))
+    return sid
+
+
+def test_upload_rules(data, monkeypatch):
+    sid = store.create("")["sid"]
+    with pytest.raises(UserError):
+        store.enqueue(sid, "plan")                                   # nothing uploaded
+    with pytest.raises(UserError):
+        store.set_srt(sid, "x.srt", b"no subtitles in here")
+    store.write_chunk(sid, "upload02", 0, b"not a video")
+    with pytest.raises(UserError):
+        store.finish_upload(sid, "upload02", "notes.txt")
+    with pytest.raises(UserError):
+        store.file(sid, "state.json")
+    with pytest.raises(UserError):
+        store.pdir("../x")
+
+
+def test_render_only_after_her_approval_of_the_current_plan(data, monkeypatch):
+    sid = project(data, monkeypatch)
+    original = (store.pdir(sid) / "original.mp4").read_bytes()
+    for kind in ("stills", "render"):
+        with pytest.raises(UserError):
+            store.enqueue(sid, kind)                                 # no plan yet
+    store.make_plan(sid)
+    v = store.view(sid)
+    assert v["plan"]["source"] == "rules" and v["words_source"] == "srt" and v["plan"]["rows"][0]["type"] == "hook"
+    assert any("estimated from the subtitle file" in n for n in v["plan"]["notes"])
+    assert v["plan"]["menu"] and not v["claude"]
+    with pytest.raises(UserError, match="after your OK"):
+        store.enqueue(sid, "render")
+    with pytest.raises(UserError, match="stills first"):
+        store.approve(sid)
+    with pytest.raises(UserError, match="after your OK"):
+        store.render_final(sid)                                      # also refused below the API
+
+    store.make_stills(sid)
+    st = store.load(sid)
+    tile = Image.open(store.file(sid, st["stills"]["tile"]))
+    assert tile.width == 4 * 640 and len(st["stills"]["frames"]) >= 2 and not st["approved"]
+    assert store.approve(sid)["approved"]
+
+    rid = store.view(sid)["plan"]["rows"][1]["id"]
+    with pytest.raises(UserError):
+        store.edit_row(sid, store.view(sid)["plan"]["rows"][0]["id"], "delete")   # the hook stays
+    with pytest.raises(UserError):
+        store.edit_row(sid, rid, "swap", "nonsense")
+    st = store.edit_row(sid, rid, "swap", "typewriter_low")          # a change takes the approval (and stills) away
+    assert not st["approved"] and st["stills"] is None
+    row = store.view(sid)["plan"]["rows"][1]
+    assert row["type"] == "typewriter_low" and row["status"] == "accepted" and row["alts"]
+    st = store.edit_row(sid, rid, "delete", note="too much")
+    assert not any(it.get("row") == rid for it in planner.timeline(st["plan"]["rows"], 3.0, None))
+    store.edit_row(sid, rid, "restore")
+    fb = planner.feedback()["rules"]
+    assert [(f["action"], f.get("to", "")) for f in fb] == [("swap", "typewriter_low"), ("delete", "")]
+    store.accept_all(sid)
+    assert all(r["status"] == "accepted" for r in store.view(sid)["plan"]["rows"])
+    with pytest.raises(UserError):
+        store.set_sound(sid, "loud")
+
+    store.set_sound(sid, "music_sfx")
+    store.make_stills(sid)
+    store.approve(sid)
+    store.render_final(sid)
+    v = store.view(sid)
+    res = v["result"]
+    assert all(c["ok"] for c in res["checks"]), res["checks"]
+    out = media.probe(store.file(sid, res["video"]))
+    assert abs(out["duration"] - 3.0) < 0.08 and (out["width"], out["height"]) == (320, 180) and out["has_audio"]
+    mixed = media.probe(store.file(sid, res["sound"]["file"]))
+    assert abs(mixed["duration"] - 3.0) < 0.1 and mixed["has_audio"] and res["sound"]["mode"] == "music_sfx"
+    assert (store.pdir(sid) / "original.mp4").read_bytes() == original     # her upload was not touched
+    assert len(v["extras"]["hashtags"]) == 5 and Image.open(store.file(sid, "thumbnail.jpg")).size == (1920, 1080)
+    assert json.loads((data / "history.json").read_text(encoding="utf-8"))[0]["sid"] == sid
+    assert store.list_all()[0]["done"]
+    store.delete(sid)
+    assert store.list_all() == []
+
+
+def test_render_keeps_length_sound_and_colours(tmp_path):
+    """No colour grading: a frame without any effect comes out like it went in (only the video encoding differs)."""
+    src, out = tmp_path / "in.mp4", tmp_path / "out.mp4"
+    make_video(src, 2)
+    info = media.probe(src)
+    r = render.Renderer([{"type": "timer", "t0": 1.0, "t1": 2.1, "params": {}}], info["width"], info["height"], info["fps"],
+                        info["duration"], None, None, None)
+    res = render.render(src, out, info, r)
+    o = media.probe(out)
+    assert res["frames"] == 60 and abs(o["duration"] - info["duration"]) < 0.05 and o["has_audio"]
+    a = analysis.frame_at(src, 0.5, 320, 180).astype(int)
+    b = analysis.frame_at(out, 0.5, 320, 180).astype(int)
+    assert np.abs(a - b).mean() < 4.0 and abs(a.mean() - b.mean()) < 1.0
+    assert not out.with_name("out.part.mp4").exists()
+    assert render.bitrate(3840, 2160) == 11_500_000 and render.bitrate(1920, 1080) == 8_000_000
+
+
+def test_api_routes(data, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from editor_app import main
+    c = TestClient(main.app)
+    sid = c.post("/api/gm1", json={"name": "Api"}).json()["sid"]
+    assert c.get("/api/gm1").json()["projects"][0]["name"] == "Api"
+    r = c.put(f"/api/gm1/{sid}/srt?name=a.srt", content=SRT_SHORT.encode())
+    assert r.status_code == 200 and r.json()["n_words"] == 17
+    assert c.post(f"/api/gm1/{sid}/job/render").status_code >= 400         # no video, no plan, no approval
+    assert c.post(f"/api/gm1/{sid}/job/hack").status_code >= 400
+    assert c.put(f"/api/gm1/{sid}/sound", json={"mode": "music"}).json()["sound"] == "music"
+    assert c.get(f"/api/gm1/{sid}/file/state.json").status_code >= 400
+    assert c.delete(f"/api/gm1/{sid}").json() == {"ok": True}

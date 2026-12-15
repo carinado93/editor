@@ -364,6 +364,24 @@ export interface StudioMeta { projects: { sid: string; name: string; clips: numb
   transitions: Record<string, string>; ramps: Record<string, string>; anims_in: Record<string, string>; anims_out: Record<string, string>; templates: Record<string, string> }
 export interface StudioTrack { file: string; title: string; bpm: number; duration: number; mood: string; license: string }
 
+export interface Gm1Row {
+  id: string; t0: number; t1: number; spoken: string; type: string; variant: string; effect: string; text: string; why: string;
+  status: "proposed" | "accepted" | "deleted"; alts: { type: string; variant: string; why: string; label: string }[];
+}
+export interface Gm1Project {
+  sid: string; name: string;
+  video: { file: string; name: string; info: { width: number; height: number; duration: number; fps: number } } | null;
+  srt: { name: string; entries: number } | null; n_words: number; words_source: string; sound: string; approved: boolean; claude: boolean;
+  plan: { rows: Gm1Row[]; source: string; notes: string[]; topic: string; checks: string[]; menu: { type: string; variant: string; label: string }[] } | null;
+  stills: { tile: string; frames: { t: number; file: string }[]; missing_masks: number; made: number } | null;
+  result: { video: string; checks: { name: string; ok: boolean; value: string }[]; missing_masks: number;
+    sound: { file: string; mode: string; sounds: number; per_minute: number } | null } | null;
+  extras: { thumbnail: string; thumb_source: string; thumb: { bytes: number }; made: number; titles: string[]; description: string;
+    hashtags: string[]; tags: string[]; source: string; warnings: string[] } | null;
+  photo: { file: string; name: string } | null;
+  job: { kind?: string; status?: string; progress: number; message?: string; error?: string | null };
+}
+
 async function call<T>(url: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
@@ -588,6 +606,26 @@ export const api = {
   proxyUrl: (id: string, v?: number) => `/api/projects/${id}/vorschau.mp4${v ? `?v=${v}` : ""}`,
   rebuildPreview: (id: string) => call<Project>(`/api/projects/${id}/rebuild-preview`, { method: "POST" }),
   thumbUrl: (id: string) => `/api/projects/${id}/bild.jpg`,
+  gm1List: () => call<{ projects: { sid: string; name: string; has_video: boolean; done: boolean }[] }>("/api/gm1"),
+  gm1New: (name: string) => call<Gm1Project>("/api/gm1", json({ name })),
+  gm1Get: (sid: string) => call<Gm1Project>(`/api/gm1/${sid}`),
+  gm1Chunk: (sid: string, uid: string, offset: number, blob: Blob) =>
+    call<{ uploaded: number }>(`/api/gm1/${sid}/upload/${uid}?offset=${offset}`, { method: "PUT", body: blob }),
+  gm1Finish: (sid: string, uid: string, name: string) =>
+    call<Gm1Project>(`/api/gm1/${sid}/upload/${uid}/finish?name=${encodeURIComponent(name)}`, { method: "POST" }),
+  gm1Srt: (sid: string, f: File) => call<Gm1Project>(`/api/gm1/${sid}/srt?name=${encodeURIComponent(f.name)}`, { method: "PUT", body: f }),
+  gm1Photo: (sid: string, f: File) => call<Gm1Project>(`/api/gm1/${sid}/photo?name=${encodeURIComponent(f.name)}`, { method: "PUT", body: f }),
+  gm1Job: (sid: string, kind: "plan" | "stills" | "render" | "extras") => call<Gm1Project>(`/api/gm1/${sid}/job/${kind}`, { method: "POST" }),
+  gm1Cancel: (sid: string) => call<Gm1Project>(`/api/gm1/${sid}/cancel`, { method: "POST" }),
+  gm1Row: (sid: string, rid: string, action: string, type = "", variant = "") =>
+    call<Gm1Project>(`/api/gm1/${sid}/row/${rid}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, type, variant }) }),
+  gm1AcceptAll: (sid: string) => call<Gm1Project>(`/api/gm1/${sid}/accept-all`, { method: "POST" }),
+  gm1Note: (sid: string, note: string) => call<Gm1Project>(`/api/gm1/${sid}/note`, json({ note })),
+  gm1Sound: (sid: string, mode: string) =>
+    call<Gm1Project>(`/api/gm1/${sid}/sound`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode }) }),
+  gm1Approve: (sid: string, approved: boolean) =>
+    call<Gm1Project>(`/api/gm1/${sid}/approve`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ approved }) }),
+  gm1File: (sid: string, name: string, download = false) => `/api/gm1/${sid}/file/${encodeURIComponent(name)}?download=${download ? 1 : 0}`,
   studioMeta: () => call<StudioMeta>("/api/studio"),
   studioNew: (name: string) => call<StudioProject>("/api/studio", json({ name })),
   studioGet: (sid: string) => call<StudioProject>(`/api/studio/${sid}`),

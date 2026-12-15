@@ -595,11 +595,11 @@ def parse_llm(data: dict, words: list[dict], start: int) -> list[dict]:
     return out
 
 
-def plan(words: list[dict], duration: float, use_llm: bool = True, ask=None) -> dict:
+def plan(words: list[dict], duration: float, use_llm: bool = True, ask=None, sid: str = "") -> dict:
     """The plan for a new video. Claude when available, otherwise (or on any failure) the rules – and it says so."""
     fb = feedback()
     words = correct(words, fb)
-    hist = history()
+    hist = [h for h in history() if h.get("sid") != sid]      # "new compared with the last video" – not with itself
     hook = builders.find_hook(words)
     reason = ""
     if use_llm:

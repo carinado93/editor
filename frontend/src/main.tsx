@@ -17,6 +17,7 @@ import { PlanPage } from "./PlanPage";
 import { Settings } from "./Settings";
 import { ThumbMakerPage } from "./ThumbMaker";
 import { StudioPage } from "./video-studio/StudioPage";
+import { GiveMinutePage } from "./give-minute/GiveMinutePage";
 import { Tooltips } from "./Pickers";
 
 function useHash() {
@@ -114,7 +115,7 @@ function App() {
           </span>
         </a>
         <nav className="topnav">
-          <a href="#/" className={!hash.startsWith("#/content") && !hash.startsWith("#/einstellungen") && !hash.startsWith("#/karussell") && !hash.startsWith("#/briefe") && !hash.startsWith("#/plan") && !hash.startsWith("#/thumbnail") && !hash.startsWith("#/studio") ? "on" : ""}>
+          <a href="#/" className={!hash.startsWith("#/content") && !hash.startsWith("#/einstellungen") && !hash.startsWith("#/karussell") && !hash.startsWith("#/briefe") && !hash.startsWith("#/plan") && !hash.startsWith("#/thumbnail") && !hash.startsWith("#/studio") && !hash.startsWith("#/gm1") ? "on" : ""}>
             Projects
           </a>
           <a href="#/plan" className={hash.startsWith("#/plan") ? "on" : ""}>
@@ -128,6 +129,9 @@ function App() {
           </a>
           <a href="#/studio" className={hash.startsWith("#/studio") ? "on" : ""}>
             Video Studio
+          </a>
+          <a href="#/gm1" className={hash.startsWith("#/gm1") ? "on" : ""}>
+            Give me 1 minute
           </a>
           <a href="#/thumbnail" className={hash.startsWith("#/thumbnail") ? "on" : ""}>
             Thumbnail
@@ -151,7 +155,9 @@ function App() {
       <Tooltips />
       {offline && <div className="banner error page">No connection to the engine. Please start the app with start.bat.</div>}
       {system && !system.ffmpeg && <div className="banner error page">ffmpeg is missing. Please start the app with start.bat, it installs it.</div>}
-      {hash.startsWith("#/studio") ? (
+      {hash.startsWith("#/gm1") ? (
+        <GiveMinutePage key={hash} sid={hash.match(/^#\/gm1\/([\w-]+)/)?.[1]} />
+      ) : hash.startsWith("#/studio") ? (
         <StudioPage key={hash} sid={hash.match(/^#\/studio\/([\w-]+)/)?.[1]} />
       ) : hash.startsWith("#/thumbnail") ? (
         <ThumbMakerPage key={hash} wid={hash.match(/^#\/thumbnail\/([a-z0-9-]+)/)?.[1]} />

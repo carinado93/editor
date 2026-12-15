@@ -121,3 +121,24 @@ def test_effect_window_in_the_finished_video():
     assert pieces == [(8, 10), (20, 25)]                   # the cut part 10–20 is not shown
     o0, o1, pieces = main._out_window(keep, 12, 22)      # starts inside a cut part → next kept spot
     assert (o0, o1, pieces) == (10, 12, [(20, 22)])
+
+
+def test_give_minute_effects_draw_a_frame():
+    """The "Give me 1 minute" effects have their own list (give_minute.effects.TYPES + DESCRIBE): they need word
+    times and the face position over the whole video. One test frame each; the details are in test_give_minute.py."""
+    import numpy as np
+
+    from editor_app.give_minute import builders, render
+    from editor_app.give_minute import effects as gm
+
+    assert set(gm.DESCRIBE) == set(gm.TYPES)
+    words = [{"w": w, "s": 1 + k * 0.3, "e": 1.25 + k * 0.3, "seg": 0} for k, w in
+             enumerate("you never stop and you always know how to start again".split())]
+    for typ in builders.BUILDERS:
+        for variant in (gm.CUTAWAY_VARIANTS if typ == "cutaway" else [""]):
+            tl = builders.build(typ, variant, words, 6.0, [], {})
+            assert tl and all(it["type"] in gm.TYPES for it in tl), typ
+            frame = np.full((360, 640, 3), 140, np.uint8)
+            frame[::8] = 90
+            out = render.Renderer(tl, 640, 360, 30.0, 10.0).frame(frame.copy(), 150)
+            assert out.shape == frame.shape and not np.array_equal(out, frame), (typ, variant)

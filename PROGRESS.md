@@ -503,3 +503,30 @@ All drawn from scratch in Carina's colours/fonts – no CapCut assets (templates
 - A word with an implausibly long time (> 0.35 s + 0.09 s per letter) has swallowed a pause: the silent parts inside it
   are cut as one pause, also with a sigh between them (`stretched` in `silent_runs`).
 - Tested with synthetic sound only; not checked on her real project.
+
+### 2026-12-15 – New mode "Give me 1 minute" (branch `give-me-1-minute`, not merged)
+- Spec + her reference code and the two approved examples: `vorlagen/give-me-1-minute/`. Fonts for the look in
+  `assets/fonts/` (Anton, Inter variable; licence file next to them). Cormorant was already there.
+- Backend `backend/editor_app/give_minute/`: `srt` (parse, word times by character share, alignment with
+  faster-whisper word times), `analysis` (face box over time with MediaPipe, converted to the Haar-like box the
+  approved gaps were tuned on; dark-object grid), `draw` + `effects` (16 effect types + 6 cutaway variants, all
+  values in 3840×2160 reference pixels and scaled), `masks` (isnet-general-use AND dilated/blurred u2net_human_seg,
+  curve, PNG cache per frame, only for giant-word sections), `render` (layer order cutaway → camera → behind →
+  front → timer; H.264, 11.5 Mbit/s at 4K, original AAC copied, faststart), `builders` + `planner` (rules and
+  Claude give word spans + effect, builders make the timeline with real word times; mix/tempo checks;
+  `daten/give-minute/history.json`, `feedback_rules.json`), `sound` (synthesised music + sounds, second file,
+  loudnorm −14 LUFS), `extras` (thumbnail 1920×1080, titles, description, 5 hashtags, tags), `store` (projects in
+  `daten/give-minute/<id>/`, jobs). API under `/api/gm1`. UI: tab "Give me 1 minute" (`frontend/src/give-minute/`).
+- Order is enforced in the store: plan → test stills → her tick → render. Any change to the plan removes the tick.
+- These effects are NOT in `fx.TYPES` / the editor's effects panel: they need word times and the face track of the
+  whole video. They have their own `give_minute.effects.TYPES` + `DESCRIBE`; test frame in `tests/test_effects.py`,
+  details in `tests/test_give_minute.py`.
+- Checked with her real video `startingover.mp4` + `1209.srt` and the approved plan
+  (`vorlagen/give-me-1-minute/timeline_starting_over.json`) against her target video at 32 timestamps: layout,
+  sizes, colours, masks and timer match closely. Known small differences: the flip cutaway's first line is centred
+  (target: a little more to the right), "and now there's a voice" sits a few pixels higher, frame 0 shows "give"
+  already (target fades in).
+- Not built: reel cover 1080×1920 (`10_reel_cover.py`), RobustVideoMatting test, anxiety plan in the new timeline
+  format (only as planner example). The Claude planner path is tested with a fake answer only (no key here).
+- Open for Carina: frame-0 text vs fade-in; thumbnail from a video frame is only a fallback (her photo is better);
+  face-box calibration comes from one video; `scipy` (music) is used via pymatting, not listed in pyproject.

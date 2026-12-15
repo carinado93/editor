@@ -108,7 +108,7 @@ def view(sid: str) -> dict:
     if plan:
         dur = st["video"]["info"]["duration"] if st.get("video") else 60.0
         out["plan"] = {"rows": planner.table(plan["rows"]), "source": plan["source"], "notes": plan.get("notes", []),
-                       "topic": plan.get("topic", ""), "checks": planner.check(plan["rows"], dur),
+                       "topic": plan.get("topic", ""), "checks": planner.check(plan["rows"], dur, [h for h in planner.history() if h.get("sid") != sid]),
                        "menu": menu()}
     else:
         out["plan"] = None
@@ -295,6 +295,14 @@ def add_note(sid: str, note: str) -> dict:
 
     def fn(st):
         st.setdefault("notes", []).append(note)
+        fixed = planner.correct(st.get("words") or [])
+        if st.get("plan") and fixed != st["words"]:          # a word correction: show it in this plan right away
+            st["words"] = fixed
+            for r in st["plan"]["rows"]:
+                r["spoken"] = builders.text(fixed[r["w0"]:r["w1"] + 1])
+            st["plan"]["rows"] = planner.finish(st["plan"]["rows"], fixed, st["video"]["info"]["duration"],
+                                                builders.find_hook(fixed))
+            _reset(st, plan=False)
     return update(sid, fn)
 
 
@@ -450,7 +458,7 @@ def make_plan(sid: str) -> None:
         notes.append("Word times are estimated from the subtitle file (speech recognition was not available: "
                      f"{why}). Texts may appear a moment too early or late – check the stills.")
     _set_job(sid, progress=0.85, message="Thinking about the effects …")
-    plan = planner.plan(words, info["duration"])
+    plan = planner.plan(words, info["duration"], sid=sid)
     plan["notes"] = plan.get("notes", []) + notes + list(data.get("warnings") or [])
 
     def fn(s):
@@ -562,6 +570,7 @@ def make_extras(sid: str, a: float = 0.0, b: float = 1.0) -> None:
     words = st["words"]
     hook = builders.find_hook(words)
     src = "photo"
+    face_cx = None
     if st.get("photo"):
         photo = Image.open(d / st["photo"]["file"])
     else:
@@ -571,7 +580,12 @@ def make_extras(sid: str, a: float = 0.0, b: float = 1.0) -> None:
         if fr is None:
             raise UserError("No frame could be read from the video for the thumbnail.")
         photo = Image.fromarray(fr)
-    img = extras.thumbnail(photo, plan.get("topic") or "", extras.promise_lines(words, hook))
+        f = pdir(sid) / "analysis.json"
+        if f.exists():
+            faces, _dark = analysis.load(json.loads(f.read_text(encoding="utf-8")), info["width"], info["height"])
+            x, _y, w, _h = faces.at(t)
+            face_cx = (x + w / 2) / info["width"]
+    img = extras.thumbnail(photo, plan.get("topic") or "", extras.promise_lines(words, hook), face_cx=face_cx)
     meta = extras.save_thumbnail(img, d / "thumbnail.jpg")
     _set_job(sid, progress=round(a + (b - a) * 0.6, 3), message="Writing title and description …")
     tx = extras.texts(plan.get("topic") or st["name"], builders.text(words))
