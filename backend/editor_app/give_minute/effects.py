@@ -593,7 +593,7 @@ def _cut_flip(fr, t, it, ctx: Ctx):
     gg = gg.rotate(90 * u, expand=True, resample=Image.BILINEAR)
     tcx = ctx.x(330 if stairs else 360)
     tcy = ctx.y(560) if stairs else H / 2
-    span = total * 0.45 + 60 * k                       # length of the tipped line
+    span = total * 0.45 + 170 * k                      # length of the tipped line (bar 920 px in the approved video)
     if stairs and span > ctx.y(760):
         tcy = max(tcy, span / 2 + 40 * k)
     cx = W / 2 + (tcx - W / 2) * u
@@ -604,11 +604,11 @@ def _cut_flip(fr, t, it, ctx: Ctx):
         cv2.rectangle(fr, (int(bar_x), int(tcy - span / 2)), (int(bar_x + max(3, 18 * k)), int(tcy + span / 2)),
                       col("lilac_light"), -1)
         ctx.note("cutaway", tcx - big * 0.3, tcy - span / 2, bar_x, tcy + span / 2)
-    x0 = bar_x + 70 * k
+    x0 = bar_x + 70 * k if stairs else max(bar_x + 70 * k, ctx.x(700))
     rows = p.get("then", [])
     if rows:
         lay, bw, bh = _rows(ctx, rows, W - x0 - 130 * k, font="inter", size=230, color="cream", style="drop")
-        ry = ctx.y(300) if stairs else H / 2 - bh / 2
+        ry = ctx.y(300) if stairs else max(60 * k, H / 2 - bh / 2 - 75 * k)
         last = None
         for wd, sz, xx, yy in lay:
             ctx.pop(fr, t, wd["t"], wd["text"], wd["font"], sz, wd["color"], x0 + xx, ry + yy, wd["style"], glow=False,
@@ -617,7 +617,7 @@ def _cut_flip(fr, t, it, ctx: Ctx):
         pin_t = p.get("pin_t")
         if pin_t is not None and last and t >= pin_t:
             wd, sz, lx, ly = last
-            _draw_pin(fr, ctx, lx + wlen(wd["text"].rstrip(".!?"), wd["font"], sz) / 2, ly + sz * 0.12,
+            _draw_pin(fr, ctx, lx + wlen(wd["text"].rstrip(".!?"), wd["font"], sz) / 2, ly + sz * 0.12 - 105 * k,
                       ease((t - pin_t) / 0.25))
     if stairs:
         _stairs(fr, t, stairs, ctx, ctx.x(600), ctx.y(1960), W - 140 * k, ctx.y(720), (ctx.x(1750), ctx.y(760)))
@@ -727,10 +727,11 @@ def _cut_split(fr, t, it, ctx: Ctx):
         ctx.pop(fr, t, wd["t"], wd["text"], wd["font"], sz, wd["color"], lx + xx, H / 2 - bh / 2 + yy, wd["style"],
                 wd["op"], glow=False, tag="cutaway")
     rx = ctx.x(2150)
-    lay, bw, bh = _rows(ctx, p.get("right", []), W - rx - 150 * k, gap=1.12, font="anton", size=330, color="cream",
+    lay, bw, bh = _rows(ctx, p.get("right", []), W - rx - 150 * k, gap=1.18, font="anton", size=330, color="cream",
                         style="smash")
+    top = max(60 * k, min(ctx.y(620), H - bh - 260 * k))     # approved: "leaving" starts at y 620
     for wd, sz, xx, yy in lay:
-        ctx.pop(fr, t, wd["t"], wd["text"], wd["font"], sz, wd["color"], rx + xx, H / 2 - bh / 2 + yy, wd["style"],
+        ctx.pop(fr, t, wd["t"], wd["text"], wd["font"], sz, wd["color"], rx + xx, top + yy, wd["style"],
                 wd["op"], glow=False, tag="cutaway")
 
 

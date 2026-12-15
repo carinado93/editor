@@ -140,16 +140,15 @@ def tile(images: list[np.ndarray], labels: list[str], cols: int = 4, cell_w: int
         raise UserError("No stills could be rendered.")
     h0, w0 = images[0].shape[:2]
     ch = int(round(cell_w * h0 / w0))
+    bar = max(24, cell_w // 22)                       # time label under each picture – never on top of it
     rows = (len(images) + cols - 1) // cols
-    sheet = Image.new("RGB", (cols * cell_w, rows * ch), (30, 24, 20))
+    sheet = Image.new("RGB", (cols * cell_w, rows * (ch + bar)), (30, 24, 20))
     d = ImageDraw.Draw(sheet)
-    f = font("inter", 30)
+    f = font("inter", int(bar * 0.62))
     for i, (im, lb) in enumerate(zip(images, labels)):
-        x, y = (i % cols) * cell_w, (i // cols) * ch
+        x, y = (i % cols) * cell_w, (i // cols) * (ch + bar)
         sheet.paste(Image.fromarray(im).resize((cell_w, ch), Image.LANCZOS), (x, y))
-        tw = d.textlength(lb, font=f)
-        d.rectangle((x + 8, y + 8, x + tw + 28, y + 52), fill=(30, 24, 20))
-        d.text((x + 18, y + 12), lb, font=f, fill=(244, 238, 228))
+        d.text((x + 12, y + ch + bar * 0.12), lb, font=f, fill=(244, 238, 228))
     return sheet
 
 

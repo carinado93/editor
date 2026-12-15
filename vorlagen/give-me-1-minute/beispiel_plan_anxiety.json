@@ -1,0 +1,258 @@
+{
+ "title": "Anxiety (approved)",
+ "rows": [
+  {
+   "w0": 12,
+   "w1": 21,
+   "type": "smash",
+   "variant": "",
+   "emphasis": [
+    14
+   ],
+   "why": "The problem named → PROBLEM as smash",
+   "alts": []
+  },
+  {
+   "w0": 22,
+   "w1": 44,
+   "type": "cutaway",
+   "variant": "stairs",
+   "emphasis": [],
+   "why": "Same start five times (before you …) → stairs",
+   "alts": []
+  },
+  {
+   "w0": 45,
+   "w1": 52,
+   "type": "stack_tl",
+   "variant": "",
+   "emphasis": [
+    47,
+    51
+   ],
+   "why": "Two short conclusions → stack top left",
+   "alts": []
+  },
+  {
+   "w0": 53,
+   "w1": 57,
+   "type": "wordpop",
+   "variant": "left_right",
+   "emphasis": [
+    54
+   ],
+   "why": "Contrast, calm → word pops",
+   "alts": []
+  },
+  {
+   "w0": 58,
+   "w1": 59,
+   "type": "giant_behind",
+   "variant": "full",
+   "emphasis": [
+    58
+   ],
+   "why": "The real cause → giant words",
+   "alts": []
+  },
+  {
+   "w0": 60,
+   "w1": 66,
+   "type": "typewriter_low",
+   "variant": "",
+   "emphasis": [],
+   "why": "Explaining sentence → typewriter",
+   "alts": []
+  },
+  {
+   "w0": 67,
+   "w1": 75,
+   "type": "wordpop",
+   "variant": "right",
+   "emphasis": [
+    73,
+    74,
+    75
+   ],
+   "why": "Example with stressed ending",
+   "alts": []
+  },
+  {
+   "w0": 76,
+   "w1": 85,
+   "type": "typewriter_low",
+   "variant": "",
+   "emphasis": [],
+   "why": "Second example → typewriter + OVER AND OVER",
+   "alts": []
+  },
+  {
+   "w0": 86,
+   "w1": 91,
+   "type": "cutaway",
+   "variant": "J",
+   "emphasis": [
+    91
+   ],
+   "why": "One punchy claim → cutaway",
+   "alts": []
+  },
+  {
+   "w0": 92,
+   "w1": 98,
+   "type": "smash",
+   "variant": "",
+   "emphasis": [
+    98
+   ],
+   "why": "LOUDER → smash",
+   "alts": []
+  },
+  {
+   "w0": 99,
+   "w1": 104,
+   "type": "cutaway",
+   "variant": "J",
+   "emphasis": [
+    104
+   ],
+   "why": "Turning point → cutaway",
+   "alts": []
+  },
+  {
+   "w0": 105,
+   "w1": 109,
+   "type": "giant_behind",
+   "variant": "full",
+   "emphasis": [
+    105,
+    106
+   ],
+   "why": "Instruction → giant words",
+   "alts": []
+  },
+  {
+   "w0": 110,
+   "w1": 115,
+   "type": "cutaway",
+   "variant": "letters",
+   "emphasis": [
+    115
+   ],
+   "why": "Key instruction → letters appear one by one",
+   "alts": []
+  },
+  {
+   "w0": 116,
+   "w1": 124,
+   "type": "stack_tl",
+   "variant": "",
+   "emphasis": [
+    124
+   ],
+   "why": "List of symptoms → stack top left",
+   "alts": []
+  },
+  {
+   "w0": 125,
+   "w1": 133,
+   "type": "typewriter_low",
+   "variant": "",
+   "emphasis": [
+    133
+   ],
+   "why": "Instruction list → typewriter",
+   "alts": []
+  },
+  {
+   "w0": 134,
+   "w1": 152,
+   "type": "typewriter_low",
+   "variant": "",
+   "emphasis": [],
+   "why": "Long explaining sentence → typewriter, two lines",
+   "alts": []
+  },
+  {
+   "w0": 153,
+   "w1": 157,
+   "type": "wordpop",
+   "variant": "left_right",
+   "emphasis": [
+    157
+   ],
+   "why": "Short sentence → word pops",
+   "alts": []
+  },
+  {
+   "w0": 158,
+   "w1": 167,
+   "type": "giant_behind",
+   "variant": "full",
+   "emphasis": [
+    158,
+    159,
+    160
+   ],
+   "why": "Strongest line → giant words",
+   "alts": []
+  },
+  {
+   "w0": 168,
+   "w1": 177,
+   "type": "blur_push",
+   "variant": "",
+   "emphasis": [
+    177
+   ],
+   "why": "Window metaphor → blur push towards the window",
+   "alts": []
+  },
+  {
+   "w0": 178,
+   "w1": 180,
+   "type": "cutaway",
+   "variant": "J",
+   "emphasis": [
+    179
+   ],
+   "why": "Punchline → cutaway",
+   "alts": []
+  },
+  {
+   "w0": 181,
+   "w1": 194,
+   "type": "wordpop",
+   "variant": "low",
+   "emphasis": [
+    193,
+    194
+   ],
+   "why": "Calm sentence → word pops",
+   "alts": []
+  },
+  {
+   "w0": 195,
+   "w1": 202,
+   "type": "stack_tl",
+   "variant": "",
+   "emphasis": [
+    202
+   ],
+   "why": "Three short lines → stack",
+   "alts": []
+  },
+  {
+   "w0": 203,
+   "w1": 208,
+   "type": "giant_behind",
+   "variant": "full",
+   "emphasis": [
+    207
+   ],
+   "why": "Closing sentence → giant word + italic line",
+   "alts": []
+  }
+ ],
+ "transcript": "(0.0s) [0]give [1]me [2]one [3]minute \n(1.2s) [4]and [5]I [6]will [7]change [8]your [9]perception [10]about [11]anxiety \n(3.2s) [12]here's [13]the [14]problem \n(4.0s) [15]you're [16]waiting [17]for [18]your [19]anxiety [20]to [21]leave \n(6.0s) [22]before [23]you [24]start [25]before [26]you [27]apply \n(7.8s) [28]before [29]you [30]speak [31]up [32]before [33]you [34]go [35]out \n(10.0s) [36]before [37]you [38]trust [39]your [40]body [41]again \n(11.7s) [42]before [43]you [44]live [45]but [46]it [47]never [48]leaves \n(14.1s) [49]so [50]you [51]never [52]start [53]anxiety [54]isn't [55]what's [56]stopping [57]you \n(17.2s) [58]waiting [59]is [60]because [61]every [62]time [63]you [64]run [65]from [66]it \n(20.2s) [67]every [68]time [69]you [70]googled [71]your [72]symptoms [73]one [74]more [75]time \n(23.4s) [76]every [77]time [78]you [79]check [80]your [81]pulse [82]over [83]and [84]over [85]again \n(26.6s) [86]your [87]brain [88]learns [89]this [90]is [91]dangerous \n(29.1s) [92]and [93]next [94]time [95]it [96]will [97]get [98]louder \n(30.8s) [99]so [100]here [101]is [102]the [103]simple [104]fix \n(32.6s) [105]stop [106]waiting [107]to [108]feel [109]ready \n(34.1s) [110]do [111]it [112]anyway [113]do [114]it [115]scared \n(36.1s) [116]I [117]know [118]shaking [119]hands \n(37.4s) [120]racing [121]heart [122]do [123]it [124]anyway \n(38.8s) [125]go [126]out [127]put [128]the [129]phone [130]down [131]instead [132]of [133]googling \n(41.2s) [134]every [135]time [136]you [137]act [138]anyway \n(42.5s) [139]so [140]anytime [141]you [142]act \n(44.1s) [143]even [144]though [145]your [146]anxiety [147]tells [148]you [149]not [150]to [151]do [152]so \n(46.5s) [153]your [154]brain [155]learns [156]something [157]new \n(48.0s) [158]I [159]survived [160]that [161]and [162]then [163]the [164]anxiety [165]will [166]get [167]quieter \n(51.4s) [168]if [169]anxiety [170]scares [171]you \n(52.6s) [172]watching [173]your [174]life [175]through [176]the [177]window \n(54.6s) [178]should [179]terrify [180]you [181]you [182]don't [183]need [184]to [185]feel [186]brave \n(57.6s) [187]you [188]just [189]need [190]to [191]take [192]the [193]next [194]step \n(58.9s) [195]anxious [196]not [197]ready \n(60.3s) [198]try [199]anyway [200]you're [201]already [202]brave \n(63.0s) [203]and [204]that's [205]where [206]your [207]life [208]starts"
+}
