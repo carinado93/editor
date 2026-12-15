@@ -1071,8 +1071,6 @@ def test_her_own_start_and_stop_move_the_words_with_the_row_and_snap_brings_them
     i = len(rows) - 2                                                       # a late row: the start of the video stays
     r, nxt = rows[i], rows[i + 1]
     assert r["type"] != "hook" and r["t0"] == r["spoken_t0"] and not r["moved"] and not r["end_set"] and r["flags"] == [] and r["screen"]
-    with pytest.raises(UserError, match="hook"):
-        store.edit_time(pid, rows[0]["id"], start=1.0)
     with pytest.raises(UserError):
         store.edit_time(pid, "nope", start=1.0)
 
@@ -1143,3 +1141,22 @@ def test_moving_one_row_only_touches_the_preview_parts_around_it(data):
         assert b > old[0] - 4.0 and a < max(old[1], r["t1"]) + 4.0
     planner.retime(p, ws, 57.2, r["id"], snap=True)
     assert keys() == k0                                # back on the words = the old pieces fit again
+
+
+def test_the_hook_row_takes_her_own_start_and_stop_time(data):
+    """Her wish 15 Dec: the times of the hook can be changed like those of every other row."""
+    ws = ex_words()
+    p = planner.plan(ws, 57.2, use_llm=False)
+    hook = p["rows"][0]
+    assert hook["type"] == "hook" and hook["t0"] == 0.0
+    t1 = hook["t1"]
+    planner.retime(p, ws, 57.2, hook["id"], end=t1 - 1.0)            # an earlier stop
+    hook = p["rows"][0]
+    assert hook["t0"] == 0.0 and abs(hook["t1"] - (t1 - 1.0)) < 0.02
+    assert hook["items"] and all(it["t1"] <= hook["t1"] + 0.21 for it in hook["items"])
+    planner.retime(p, ws, 57.2, hook["id"], start=0.6)                # a later start: nothing of it before
+    hook = p["rows"][0]
+    assert abs(hook["t0"] - 0.6) < 0.02 and all(it["t0"] >= hook["t0"] - 0.01 for it in hook["items"])
+    planner.retime(p, ws, 57.2, hook["id"], snap=True)                # back to the rule
+    hook = p["rows"][0]
+    assert hook["t0"] == 0.0 and hook["t1"] == t1

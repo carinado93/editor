@@ -86,7 +86,13 @@ export function GiveMinutePreview({ pid }: { pid: string }) {
 
   return (
     <div className="gm1-pv">
-      <div className="video-wrap">
+      <div className="video-wrap" onClick={(e) => {
+        // the still picture of a not-yet-updated part lies over the video and hides its controls: a click anywhere plays / pauses
+        const v = video.current;
+        if (!v || (e.target as HTMLElement).tagName === "VIDEO") return;
+        until.current = null;
+        if (v.paused) void v.play().catch(() => {}); else v.pause();
+      }}>
         {file ? (
           <video ref={video} key="gm1-pv" src={api.gm1PreviewFile(pid, file)} controls playsInline preload="auto"
             onLoadedMetadata={(e) => {
@@ -163,9 +169,16 @@ export function GiveMinutePreview({ pid }: { pid: string }) {
       </div>
       </div>
       <div className="gm1-pv-line small">
-        <span className="muted">{clock(now)} / {clock(dur)}{row ? <> · <b>{row.effect}</b></> : null}</span>
+        <span className="gm1-pv-ctl">
+          <button className="gm1-pv-play" disabled={!file} title={file ? "Play / pause (Space)" : "The preview video is being prepared …"}
+            onClick={() => { const v = video.current; if (!v) return; until.current = null; if (v.paused) void v.play().catch(() => {}); else v.pause(); }}>
+            {playing ? "❚❚ Pause" : "▶ Play"}
+          </button>
+          <span className="muted">{clock(now)} / {clock(dur)}{row ? <> · <b>{row.effect}</b></> : null}{!file ? " · video is being prepared, one moment …" : ""}</span>
+        </span>
         {pv.error ? <span className="gm1-check">⚠ {pv.error} <button className="link" onClick={() => void api.gm1Preview(pid, now).then(gm1Bus.setState)}>try again</button></span>
-          : left > 0 ? <span className="gm1-pv-prog"><span className="vs-bar"><span style={{ width: `${Math.round((pv.done / pv.total) * 100)}%` }} /></span> Preview updating … {pv.done} of {pv.total} parts ready{st.job?.status === "running" ? " (waiting for the other job)" : ""}</span>
+          : left > 0 ? <span className="gm1-pv-prog"><span className="vs-bar"><span style={{ width: `${Math.round((pv.done / pv.total) * 100)}%` }} /></span> Preview updating … {pv.done} of {pv.total} parts ready{st.job?.status === "running" ? " (waiting for the other job)" : ""}{pv.detail ? <span className="muted"> · {pv.detail}</span> : null}
+            <span className="muted"> · You can already play the video – parts that are not ready show without effects.</span></span>
             : !pv.complete ? <span className="muted">Preview updating …</span>
               : <span className="gm1-ok">✓ Preview shows the current plan</span>}
       </div>

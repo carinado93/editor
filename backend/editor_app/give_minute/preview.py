@@ -281,6 +281,7 @@ def status(sid: str, st: dict | None = None) -> dict | None:
             "done": sum(1 for x in wins if x["ready"]), "total": len(wins),
             "complete": all(x["ready"] and x["shown"] for x in wins),
             "working": bool(job.get("working")), "now": job.get("now"), "error": job.get("error"),
+            "detail": job.get("detail"),
             "last_seconds": meta.get("last_seconds")}
 
 
@@ -332,6 +333,7 @@ def _loop() -> None:
             with _cv:
                 _jobs[sid]["working"] = False
                 _jobs[sid]["now"] = None
+                _jobs[sid]["detail"] = None
 
 
 def _busy_elsewhere(sid: str) -> bool:
@@ -406,6 +408,9 @@ def update(sid: str, wait_for_jobs: bool = True) -> dict:
         i = pick(missing, wins, fps, focus, lambda a, b: len(mask_subset(r.mask_frames(a, b), lambda f: ms.path(f).exists())))
         f0, n = wins[i]
         key = ks[i]
+        def say(text: str | None) -> None:          # what is being done right now, in her words (shown under the player)
+            with _cv:
+                _jobs.setdefault(sid, {})["detail"] = text
         with _cv:
             _jobs.setdefault(sid, {})["now"] = i
 
@@ -422,12 +427,17 @@ def update(sid: str, wait_for_jobs: bool = True) -> dict:
             if todo:
                 step = [0]
 
-                def mp(_f, step=step):
+                say(f"Finding you in the picture (so text can go behind you): 0 of {len(todo)} pictures. "
+                    "The very first time this also loads a helper file (about 170 MB) – that can take some minutes.")
+
+                def mp(_f, step=step, total=len(todo)):
                     step[0] += 1
+                    say(f"Finding you in the picture (so text can go behind you): {step[0]} of {total} pictures")
                     if step[0] % 4 == 0 and abort():
                         raise Aborted()
                 ms.ensure(todo, mp)
                 masks_made += len(todo)
+            say("Drawing the effects of this part")
             src = analysis.frames(video, W, H, start=max(0.0, (f0 - 0.5) / fps) if f0 else 0.0, n=n, src_fps=rate)
             encode(src, W, H, rate, chunk_file(d, i, key), fn=lambda fr, k: r.frame(fr, f0 + k), abort=abort)
             rendered += 1

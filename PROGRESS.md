@@ -659,3 +659,16 @@ All drawn from scratch in Carina's colours/fonts – no CapCut assets (templates
   dark chip. (Before, the giant word was listed first and repeated words were dropped: "STRONG ONE · the · one · who …".)
 - Open: drag on the bar is coarse for a 1-minute video (about 13 px per second) – typing is the exact way; no automatic
   refresh of the preview from the Cut tab (a changed cut needs a new plan, as before).
+
+## 15 Dec 2026 – Give me 1 minute: play button + hook times (her report "i cannot change anything like play")
+
+- Cause: while a preview part was not up to date, the still picture of the new look lay over the whole `<video>`,
+  including its own controls – no visible play button. Now the still leaves the control bar free (bottom 46 px) and
+  the preview has its own **▶ Play / ❚❚ Pause** button under the plan strip (`.gm1-pv-play`); a click on the picture
+  plays / pauses too.
+- The progress line says what the job is doing right now (`status().detail`: finding her in the picture x of y,
+  first-time helper file ~170 MB, drawing the effects) and that the video can already be played.
+- Hook row: start and stop time are editable like every other row (`planner.finish` / `retime`; items of the hook
+  are clipped to her times; snap brings the rule back). Frame-0 text stays the default.
+- Not checked on Windows / her 60 fps original; why her PC stayed at "0 of 17" is not known – the new detail text
+  should show it.

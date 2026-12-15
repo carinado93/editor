@@ -132,25 +132,36 @@ def finish(rows: list[dict], words: list[dict], duration: float, hook: dict | No
     rows = sorted(rows, key=lambda r: r["w0"])
     n_giant = 0
     def start(r) -> float:                     # when the row's first word is spoken (+ her own shift, if any)
-        return max(0.0, words[r["w0"]]["s"] + (float(r.get("dt") or 0.0) if r["type"] != "hook" else 0.0))
+        return max(0.0, words[r["w0"]]["s"] + float(r.get("dt") or 0.0))
     for i, r in enumerate(rows):
         nxt = rows[i + 1] if i + 1 < len(rows) else None
         r["id"] = r.get("id") or f"r{i:02d}_{r['w0']}"
-        dt = float(r.get("dt") or 0.0) if r["type"] != "hook" else 0.0
-        r["t0"] = round(0.0 if i == 0 else min(start(r), duration - 0.3), 2)
+        dt = float(r.get("dt") or 0.0)
+        # the first row starts with the video (frame 0 already has text) – unless she moved its start herself
+        r["t0"] = round(0.0 if i == 0 and not dt else min(start(r), duration - 0.3), 2)
         # stop: the row stays until the next one starts (her readability rule), never shorter than its words + a moment
         r["t1"] = round(start(nxt) if nxt else duration + 0.05, 2)
         if dt > 0 and nxt:                     # moved later by her: it still shows all of its words
             r["t1"] = round(min(duration + 0.05, max(r["t1"], words[r["w1"]]["e"] + dt + 0.3)), 2)
         if r["t1"] < r["t0"] + 0.3:            # she moved this row behind the start of the next one
             r["t1"] = round(min(duration + 0.05, r["t0"] + max(MIN_ROW, words[r["w1"]]["e"] - words[r["w0"]]["s"] + 0.4)), 2)
-        if r.get("end") is not None and r["type"] != "hook":      # her own stop time
+        if r.get("end") is not None:           # her own stop time (the hook too)
             r["t1"] = round(min(duration + 0.05, max(float(r["end"]), r["t0"] + 0.3)), 2)
         ws = words[r["w0"]:r["w1"] + 1]
         if dt:                                 # moved by her: every word keeps its distance to the row's start
             ws = [{**w, "s": max(0.0, w["s"] + dt), "e": max(0.05, w["e"] + dt)} for w in ws]
         if r["type"] == "hook":
-            r["items"], topic = builders.hook_items(words, hook, r["t1"])
+            hw = words if not dt else [({**w, "s": max(0.0, w["s"] + dt), "e": max(0.05, w["e"] + dt)} if k <= r["w1"] else w)
+                                       for k, w in enumerate(words)]
+            r["items"], topic = builders.hook_items(hw, hook, r["t1"])
+            if dt or r.get("end") is not None:  # her own times: nothing of the hook outside of them
+                kept = []
+                for it in r["items"]:
+                    it["t0"] = round(max(it["t0"], r["t0"]), 2)
+                    it["t1"] = round(min(it["t1"], r["t1"]), 2)
+                    if it["t1"] > it["t0"] + 0.05:
+                        kept.append(it)
+                r["items"] = kept
             r["text"] = "give me one · MINUTE · and I will · CHANGE · … · " + topic
         else:
             opts = dict(r.get("opts") or {})
@@ -248,8 +259,6 @@ def retime(plan: dict, words: list[dict], duration: float, rid: str, start: floa
     r = next((r for r in plan["rows"] if r["id"] == rid), None)
     if r is None:
         raise UserError("This row does not exist (any more).")
-    if r["type"] == "hook":
-        raise UserError("The hook always starts with the video – its times are fixed.")
     if snap:
         r.pop("dt", None)
         r.pop("end", None)

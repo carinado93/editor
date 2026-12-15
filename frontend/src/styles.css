@@ -2762,3 +2762,12 @@ body.demo * { scroll-behavior: smooth; }
 .gm1-stills-opt > summary { cursor: pointer; color: #5b3f8c; }
 .gm1-llm .row-buttons { gap: 8px; }
 .claude-bad { margin: 6px 0; }
+
+/* Give me 1 minute preview: own play button (the still picture can cover the video's own controls) */
+.gm1-pv-still { bottom: 46px; height: calc(100% - 46px); border-radius: 12px 12px 0 0; background: #1c1612; }
+.gm1-pv-ctl { display: inline-flex; align-items: center; gap: 10px; }
+.gm1-pv-play { border: 0; border-radius: 999px; padding: 7px 16px; background: #5b4391; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+.gm1-pv-play:disabled { opacity: .45; cursor: default; }
+.gm1-pv-line { flex-wrap: wrap; }
+.gm1-pv-prog { display: block; flex-basis: 100%; }
+.gm1-pv-prog .vs-bar { display: inline-block; width: 90px; vertical-align: middle; margin-right: 8px; }

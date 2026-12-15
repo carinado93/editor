@@ -407,7 +407,7 @@ export interface Gm1Project {
   /** live preview of the current plan: `file` = joined video; a window with shown=false is not up to date in it */
   preview: { file: string | null; version: number; width: number; height: number; duration: number; fps: number;
     windows: { t0: number; t1: number; ready: boolean; shown: boolean; key: string }[]; done: number; total: number; complete: boolean;
-    working: boolean; now: number | null; error: string | null; last_seconds: number | null } | null;
+    working: boolean; now: number | null; error: string | null; detail?: string | null; last_seconds: number | null } | null;
   result: { video: string; checks: { name: string; ok: boolean; value: string }[]; missing_masks: number;
     sound: { file: string; mode: string; sounds: number; per_minute: number } | null } | null;
   extras: { thumbnail: string; thumb_source: string; thumb: { bytes: number }; made: number; titles: string[]; description: string;

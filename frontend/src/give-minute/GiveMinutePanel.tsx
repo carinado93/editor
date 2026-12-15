@@ -329,11 +329,11 @@ function PlanRow({ r, open, busy, menu, now, time: playhead, onPlay, onOpen, onA
         <tr className={`gm1-times ${now ? "now" : ""}`}>
           <td />
           <td colSpan={5}>
-            {hook ? <span className="small muted">The hook starts with the video and stays until your next sentence – its times are fixed.</span> : (
+            {(
               <>
                 <TimeRange start={r.t0} end={r.t1} now={playhead} disabled={busy} onChange={change} />
                 <span className="gm1-nudge small" title="Move the start a little earlier / later">
-                  <button className="link" disabled={busy} aria-label="Start 0.1 seconds earlier" onClick={() => change(Math.max(0, r.t0 - 0.1), 0)}>−0.1 s</button>
+                  <button className="link" disabled={busy || r.t0 <= 0.001} aria-label="Start 0.1 seconds earlier" onClick={() => change(Math.max(0, r.t0 - 0.1), 0)}>−0.1 s</button>
                   <button className="link" disabled={busy} aria-label="Start 0.1 seconds later" onClick={() => change(r.t0 + 0.1, 0)}>+0.1 s</button>
                 </span>
                 {r.moved || r.end_set ? (
