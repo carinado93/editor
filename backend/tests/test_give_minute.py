@@ -40,6 +40,9 @@ class FakeMasks:
     def ensure(self, frames, progress=None):
         pass
 
+    def path(self, fi):
+        return Path(__file__)                              # "is cached"
+
     def get(self, fi, W, H):
         m = np.zeros((H, W, 1), np.float32)
         m[H // 4:, W * 3 // 8:W * 5 // 8] = 1.0
@@ -591,6 +594,9 @@ def make_video(path: Path, seconds=3, size="320x180"):
 TEXT = "Give me one minute | and I will change how you feel about fear. | You never stop anyway. | So here is the simple fix today."
 
 
+PREVIEW_ASKED: list = []
+
+
 def project(data, monkeypatch, seconds=12) -> str:
     """A finished project (video + transcript), made directly on disk – no upload, no speech recognition."""
     from editor_app import cutstore, projects
@@ -612,6 +618,8 @@ def project(data, monkeypatch, seconds=12) -> str:
         "face_source": "test", "dark": [[255]], "warnings": []})
     monkeypatch.setattr(store.masks, "MaskStore", lambda *a, **k: FakeMasks())
     monkeypatch.setattr(store, "_set_job", lambda *a, **k: None)
+    PREVIEW_ASKED.clear()                                 # no background thread in tests: only note what was asked
+    monkeypatch.setattr(store.preview, "request", lambda sid, focus=None: PREVIEW_ASKED.append(focus))
     monkeypatch.setattr(store.extras, "thumbnail", lambda photo, topic, lines, **k: Image.new("RGB", (3840, 2160), (90, 80, 70)))
     return pid
 
@@ -709,7 +717,7 @@ def test_render_only_after_her_approval_of_the_current_plan(data, monkeypatch):
     assert v["plan"]["source"] == "rules" and v["plan"]["rows"][0]["type"] == "hook" and v["plan"]["menu"] and not v["claude"]
     with pytest.raises(UserError, match="after your OK"):
         store.enqueue(sid, "render")
-    with pytest.raises(UserError, match="stills first"):
+    with pytest.raises(UserError, match="preview on the left is complete"):
         store.approve(sid)
     with pytest.raises(UserError, match="after your OK"):
         store.render_final(sid)                                      # also refused below the API
@@ -804,3 +812,161 @@ def test_a_claude_plan_that_cannot_be_drawn_falls_back_with_the_reason(data, mon
     rows[0].update(type="wordpop", variant="right", emphasis=[rows[0]["w1"]])
     FakeClaude(monkeypatch, json.dumps({"rows": rows}))
     assert planner.plan(ws, 57.2)["source"] == "claude"
+
+
+# ---------------------------------------------------------------- live preview: windows, keys, what is redone
+
+def tl_item(typ, t0, t1, **params):
+    return {"type": typ, "t0": t0, "t1": t1, "params": params}
+
+
+def test_preview_windows_cover_every_frame_once():
+    from editor_app.give_minute import preview
+    wins = preview.windows(54.233, 30.0)
+    assert wins[0] == (0, 120) and len(wins) == 14 and sum(n for _f, n in wins) == 1627
+    assert all(a[0] + a[1] == b[0] for a, b in zip(wins, wins[1:]))
+    assert preview.windows(0.5, 30.0) == [(0, 15)]
+    assert preview.size({"width": 3840, "height": 2160}) == (960, 540) and preview.size({"width": 320, "height": 180}) == (320, 180)
+
+
+def test_changing_one_row_redoes_only_its_windows_and_a_new_cut_redoes_all():
+    from editor_app.give_minute import preview
+    tl = [tl_item("wordpop", 0.5, 3.0, text="a"), tl_item("smash", 5.0, 6.5, text="b"), tl_item("cutaway", 9.0, 11.5, variant="J"),
+          tl_item("giant_behind", 13.0, 15.0, text="C"), tl_item("timer", 4.0, 20.05)]
+    base = preview.base_sig("cut-1", {"width": 1280, "height": 720, "fps": 30.0})
+    k0 = preview.keys(tl, base, 20.0, 30.0)
+    assert len(k0) == 5 and len(set(k0)) == 5 and k0 == preview.keys(json.loads(json.dumps(tl)), base, 20.0, 30.0)   # stable
+    changed = lambda k1: [i for i, (a, b) in enumerate(zip(k0, k1)) if a != b]       # noqa: E731
+
+    swap = json.loads(json.dumps(tl)); swap[1] = tl_item("stamp", 5.0, 6.5, text="b")
+    assert changed(preview.keys(swap, base, 20.0, 30.0)) == [1]                       # 5.0–6.5 s lies in window 1 (4–8 s)
+    delete = [it for it in tl if it["type"] != "cutaway"]
+    assert changed(preview.keys(delete, base, 20.0, 30.0)) == [2]                     # 9–11.5 s: window 2 only
+    longer = json.loads(json.dumps(tl)); longer[1]["t1"] = 8.6                        # now reaches into the next window
+    assert changed(preview.keys(longer, base, 20.0, 30.0)) == [1, 2]
+    text = json.loads(json.dumps(tl)); text[3]["params"]["text"] = "D"
+    assert changed(preview.keys(text, base, 20.0, 30.0)) == [3]
+    accept_only = json.loads(json.dumps(tl))                                          # accepting a row changes no picture
+    assert changed(preview.keys(accept_only, base, 20.0, 30.0)) == []
+    # a punch-in under a text changes how the text is placed, also in the window where the punch is not visible itself
+    punch = tl + [tl_item("punch", 2.5, 3.9, zoom=1.2)]
+    spans = tl + [tl_item("stack_tl", 3.5, 4.5, lines=["x"])]
+    both = spans + [tl_item("punch", 2.5, 3.9, zoom=1.2)]
+    assert changed(preview.keys(punch, base, 20.0, 30.0)) == [0]
+    assert 1 in changed(preview.keys(both, base, 20.0, 30.0)) and 1 in [i for i, (a, b) in enumerate(zip(preview.keys(spans, base, 20.0, 30.0), preview.keys(both, base, 20.0, 30.0))) if a != b]
+
+    other_cut = preview.base_sig("cut-2", {"width": 1280, "height": 720, "fps": 30.0})
+    assert changed(preview.keys(tl, other_cut, 20.0, 30.0)) == [0, 1, 2, 3, 4]         # new cut: everything
+    other_size = preview.base_sig("cut-1", {"width": 640, "height": 360, "fps": 30.0})
+    assert other_size != base
+
+
+def test_preview_masks_every_third_frame_and_never_a_hole():
+    from editor_app.give_minute import preview
+    need = list(range(31, 75))
+    pick = preview.mask_subset(need, lambda f: False)
+    assert len(pick) <= len(need) // 3 + 2
+    assert all(any((f + d) in pick for d in (0, 1, -1, 2, -2)) for f in need)          # MaskStore.get looks ±2 frames
+    assert preview.mask_subset(need, lambda f: True) == []                              # all cached (e.g. by the final render)
+    assert preview.mask_subset([7], lambda f: False) == [7]
+
+
+def test_quick_windows_first_but_her_playhead_before_everything():
+    from editor_app.give_minute import preview
+    wins = preview.windows(20.0, 30.0)
+    slow = lambda a, b: 1 if 4.0 <= a < 8.0 else 0                                      # noqa: E731 – window 1 needs masks
+    assert preview.pick([0, 1, 2, 3], wins, 30.0, None, slow) == 0
+    assert preview.pick([1, 2, 3], wins, 30.0, None, slow) == 2                         # the slow one waits
+    assert preview.pick([1, 2, 3], wins, 30.0, 5.0, slow) == 1                          # unless she is looking at it
+    assert preview.pick([3, 4], wins, 30.0, 5.0, slow) == 3 and preview.pick([1], wins, 30.0, None, slow) == 1
+
+
+def test_live_preview_of_a_project_plan_edit_and_cut(data, monkeypatch):
+    from editor_app import cutstore, projects
+    from editor_app.give_minute import preview
+    pid = project(data, monkeypatch)
+    original = (projects.path(pid) / "original.mp4").read_bytes()
+    assert store.view(pid)["preview"] is None                                           # no plan → nothing to preview
+    store.make_plan(pid)
+    assert PREVIEW_ASKED == [None]                                                      # a new plan starts the preview
+    v = store.view(pid)
+    pv = v["preview"]
+    dur = v["source"]["duration"]
+    assert pv["file"] is None and pv["done"] == 0 and pv["total"] == len(pv["windows"]) >= 3 and not pv["complete"]
+    assert pv["windows"][0]["t0"] == 0 and abs(pv["windows"][-1]["t1"] - dur) < 0.05 and (pv["width"], pv["height"]) == (320, 180)
+    # row → where the player jumps and which moment shows the row
+    for r in v["plan"]["rows"]:
+        assert 0 <= r["t0"] < r["t1"] <= dur + 0.01 and r["t0"] <= r["still_t"] <= r["t1"]
+    assert [r["t0"] for r in v["plan"]["rows"]] == sorted(r["t0"] for r in v["plan"]["rows"])
+
+    res = preview.update(pid, wait_for_jobs=False)
+    pv = store.view(pid)["preview"]
+    d = preview.folder(pid)
+    assert res["rendered"] == pv["total"] and pv["complete"] and pv["done"] == pv["total"] and all(w["shown"] for w in pv["windows"])
+    info = media.probe(d / pv["file"])
+    assert abs(info["duration"] - dur) < 0.1 and info["has_audio"] and (info["width"], info["height"]) == (320, 180)
+    assert store.approve(pid)["approved"]                                               # her OK is possible without stills now
+    assert preview.update(pid, wait_for_jobs=False)["rendered"] == 0                    # nothing to do twice
+    first_file = pv["file"]
+
+    # swap one row: only its windows are redone; before that the UI is told which parts are outdated
+    row = next(r for r in store.view(pid)["plan"]["rows"] if r["type"] != "hook")
+    st = store.edit_row(pid, row["id"], "swap", "typewriter_low" if row["type"] != "typewriter_low" else "smash")
+    assert not st["approved"] and PREVIEW_ASKED[-1] == pytest.approx(row["t0"], abs=0.5)
+    pv = store.view(pid)["preview"]
+    old = [i for i, w in enumerate(pv["windows"]) if not w["shown"]]
+    hit = [i for i, w in enumerate(pv["windows"]) if w["t0"] < row["t1"] and w["t1"] > row["t0"]]
+    assert old and set(hit) <= set(old) and len(old) < pv["total"] and not pv["complete"] and pv["file"] == first_file
+    with pytest.raises(UserError, match="preview on the left is complete"):
+        store.approve(pid)
+    still = preview.still(pid, row["t0"] + 0.4)                                         # one picture at once
+    assert Image.open(still).size == (320, 180) and preview.still(pid, row["t0"] + 0.4) == still
+    res = preview.update(pid, wait_for_jobs=False)
+    pv = store.view(pid)["preview"]
+    assert res["rendered"] == len(old) and pv["complete"] and pv["file"] != first_file
+
+    # accepting changes no picture; deleting does
+    acc = next(r for r in store.view(pid)["plan"]["rows"] if r["status"] == "proposed")
+    n = len(PREVIEW_ASKED)
+    store.edit_row(pid, acc["id"], "accept")
+    assert len(PREVIEW_ASKED) == n and store.view(pid)["preview"]["complete"]
+    store.edit_row(pid, row["id"], "delete")
+    pv = store.view(pid)["preview"]
+    assert not pv["complete"] and 0 < sum(1 for w in pv["windows"] if not w["shown"]) < pv["total"]
+    store.edit_row(pid, row["id"], "restore")                                           # back again: the old pieces are still there
+    assert store.view(pid)["preview"]["done"] == pv["total"]
+    assert preview.update(pid, wait_for_jobs=False)["rendered"] == 0 and store.view(pid)["preview"]["complete"]
+
+    # a new cut: no preview while the plan is stale, and after the new plan every window is redone
+    cutstore.set_time_cuts(pid, [[9.0, 10.0]])
+    v = store.view(pid)
+    assert v["stale"] and v["preview"] is None
+    with pytest.raises(UserError):
+        preview.still(pid, 1.0)
+    store.make_plan(pid)
+    pv = store.view(pid)["preview"]
+    assert pv["done"] == 0 and pv["file"] is None
+    res = preview.update(pid, wait_for_jobs=False)
+    assert res["rendered"] == pv["total"] and store.view(pid)["preview"]["complete"]
+    assert not list(d.glob("p_*" + "nothing")) and len(list(d.glob("pv_*.mp4"))) <= 2    # old joined files are cleaned
+    assert (projects.path(pid) / "original.mp4").read_bytes() == original
+
+
+def test_preview_routes(data, monkeypatch):
+    from fastapi.testclient import TestClient
+    from editor_app.give_minute import preview
+    from editor_app.main import app
+    pid = project(data, monkeypatch)
+    store.make_plan(pid)
+    preview.update(pid, wait_for_jobs=False)
+    c = TestClient(app)
+    v = c.get(f"/api/projects/{pid}/gm1").json()
+    assert v["preview"]["complete"] and v["plan"]["rows"][0]["still_t"] > 0
+    r = c.get(f"/api/projects/{pid}/gm1/preview/{v['preview']['file']}")
+    assert r.status_code == 200 and r.headers["content-type"] == "video/mp4" and len(r.content) > 1000
+    assert c.get(f"/api/projects/{pid}/gm1/preview/..%2Fstate.json").status_code >= 400
+    assert c.get(f"/api/projects/{pid}/gm1/preview/pv_99999.mp4").status_code >= 400
+    r = c.get(f"/api/projects/{pid}/gm1/frame?t=1.0")
+    assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg"
+    r = c.post(f"/api/projects/{pid}/gm1/preview", json={"focus": 3.0})
+    assert r.status_code == 200 and PREVIEW_ASKED[-1] == 3.0

@@ -2714,3 +2714,31 @@ body.demo * { scroll-behavior: smooth; }
 .cut-first { text-align: left; }
 .cut-first .row { display: flex; gap: 16px; align-items: center; margin-top: 12px; }
 .cc-tabs button.locked { opacity: 0.6; }
+
+/* Give me 1 minute – live preview in the big player */
+.gm1-pv .video-wrap { position: relative; }
+.gm1-pv video { width: 100%; display: block; border-radius: 12px; background: #1c1612; }
+.gm1-pv-still { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; border-radius: 12px; opacity: 0; pointer-events: none; }
+.gm1-pv-still.on { opacity: 1; }
+.gm1-pv-badge { position: absolute; left: 10px; top: 10px; background: rgba(40, 30, 60, .88); color: #fff; font-size: 12.5px; padding: 5px 10px; border-radius: 999px; pointer-events: none; }
+.gm1-pv-empty { min-height: 220px; display: flex; align-items: center; justify-content: center; text-align: center; padding: 24px; }
+.gm1-pv-strip { position: relative; height: 30px; margin: 10px 0 6px; border-radius: 8px; background: #ece4f6; cursor: pointer; overflow: hidden; }
+.gm1-pv-strip i { position: absolute; top: 0; bottom: 0; display: block; }
+.gm1-pv-row { top: 4px !important; bottom: 4px !important; border-radius: 4px; box-shadow: inset -2px 0 0 #ece4f6; opacity: .9; }
+.gm1-pv-row.deleted { opacity: .18; }
+.gm1-pv-row.now { top: 0 !important; bottom: 0 !important; opacity: 1; outline: 2px solid #2d2340; z-index: 1; }
+.gm1-pv-old { background: repeating-linear-gradient(135deg, rgba(255, 255, 255, .78) 0 5px, rgba(255, 255, 255, .25) 5px 10px); z-index: 2; pointer-events: none; }
+.gm1-pv-old.working { animation: gm1-pulse 1s ease-in-out infinite; }
+@keyframes gm1-pulse { 50% { opacity: .45; } }
+.gm1-pv-head { width: 2px; background: #1c1612; z-index: 3; pointer-events: none; }
+.gm1-pv-line { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: center; }
+.gm1-pv-prog { display: inline-flex; gap: 8px; align-items: center; }
+.gm1-pv-prog .vs-bar { width: 90px; }
+.gm1-play { border: 0; background: #ece4f6; color: #5b3f8c; border-radius: 999px; width: 24px; height: 24px; font-size: 11px; cursor: pointer; margin-right: 6px; padding: 0; line-height: 24px; }
+.gm1-play:hover { background: #5b3f8c; color: #fff; }
+.gm1-row.now > td { background: #f3ecfb; }
+.gm1-row.now > td:first-child { box-shadow: inset 3px 0 0 #5b3f8c; }
+.gm1-stills-opt { margin: 10px 0; }
+.gm1-stills-opt > summary { cursor: pointer; color: #5b3f8c; }
+.gm1-llm .row-buttons { gap: 8px; }
+.claude-bad { margin: 6px 0; }

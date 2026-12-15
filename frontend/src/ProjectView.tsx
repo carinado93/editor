@@ -4,6 +4,7 @@ import { YoutubePackage } from "./YoutubePackage";
 import { ReelPackage } from "./ReelPackage";
 import { EffectsPanel } from "./EffectsPanel";
 import { GiveMinutePanel } from "./give-minute/GiveMinutePanel";
+import { GiveMinutePreview } from "./give-minute/GiveMinutePreview";
 import { CutTimeline } from "./CutTimeline";
 import { api, formatSize, formatTime, type CutType, type CutView, type Detection, type Project, type Transcript, type Word } from "./api";
 
@@ -201,6 +202,8 @@ export function ProjectView({ id }: { id: string }) {
   const cutDone = !cutMode || cuts?.cutlist.cut_done !== false;
   const cutting = cutMode && panel === "cut";
   const locked = (k: string) => !cutDone && (k === "effects" || k === "package");
+  const gm1Live = gm1Open && panel === "effects" && cutDone && !!editMode && !!cuts;     // its live preview is the player then
+  useEffect(() => { if (gm1Live) video.current?.pause(); }, [gm1Live]);
 
   // Wort → Erkennung (für Tooltip und "Schnitt zurücknehmen")
   const detOf = useMemo(() => {
@@ -607,6 +610,9 @@ export function ProjectView({ id }: { id: string }) {
 
       <div className={`review-grid ${portrait ? "portrait" : ""} ${editMode && cuts ? "cc-workspace" : ""}`}>
         <div className="player card">
+          {/* "Give me 1 minute" open: its live preview takes the place of the normal player and timeline (both stay mounted) */}
+          {gm1Live && <GiveMinutePreview pid={id} />}
+          <div style={{ display: gm1Live ? "none" : "contents" }}>
           {project.step !== "pruefen" && project.step !== "ton" && project.step !== "vorschau" && project.info ? (
             <div className="video-wrap">
               {liveFx && !cutting && (
@@ -678,6 +684,7 @@ export function ProjectView({ id }: { id: string }) {
                 {fixing ? "making a sharper preview …" : "preview blurry? make it sharper"}</button>
             </p>
           )}
+          </div>
 
         </div>
 

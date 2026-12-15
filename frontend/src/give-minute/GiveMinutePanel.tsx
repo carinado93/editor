@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, type Gm1Project, type Gm1Row } from "../api";
+import { gm1Bus, useGm1Bus } from "./bus";
 
 const SOUND: [string, string, string][] = [
   ["none", "No sound added", "Your original sound stays exactly as it is."],
@@ -12,7 +13,9 @@ const time = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStar
  *  The video is the project's cut video, the words are the project's transcript. */
 export function GiveMinutePanel({ pid, cutKey, onClose }: { pid: string; cutKey: string; onClose: () => void }) {
   const sid = pid;
-  const [st, setSt] = useState<Gm1Project | null>(null);
+  const [st, setSt0] = useState<Gm1Project | null>(null);
+  const setSt = (v: Gm1Project) => { setSt0(v); gm1Bus.setState(v); };       // the player on the left sees the same data
+  const bus = useGm1Bus();
   const [err, setErr] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [note, setNote] = useState("");
@@ -21,11 +24,18 @@ export function GiveMinutePanel({ pid, cutKey, onClose }: { pid: string; cutKey:
 
   // cutKey changes with every cut in the Cut tab → ask again whether the plan still fits
   useEffect(() => { api.gm1Get(sid).then(setSt).catch((e) => setErr(e.message)); }, [sid, cutKey]);
+  const pv = st?.preview ?? null;
+  const pvBusy = !!pv && !pv.complete && !pv.error;
   useEffect(() => {
-    if (!running) return;
-    const t = setInterval(() => api.gm1Get(sid).then(setSt).catch(() => {}), 1200);
+    if (!running && !pvBusy) return;
+    const t = setInterval(() => api.gm1Get(sid).then(setSt).catch(() => {}), running ? 1200 : 900);
     return () => clearInterval(t);
-  }, [sid, running]);
+  }, [sid, running, pvBusy]);
+  // opening the panel (or coming back after a restart of the app): make sure the preview is being made
+  useEffect(() => {
+    if (pv && !pv.complete && !pv.working && !pv.error && !running) void api.gm1Preview(sid).then(setSt).catch(() => {});
+  }, [sid, !!pv, pv?.complete, pv?.working, running]);
+  useEffect(() => () => gm1Bus.reset(), []);
 
   if (!st) return <section className="card gm1"><button className="link" onClick={onClose}>← Back to the effects</button><p className="small">{err ?? "Loading …"}</p></section>;
   const act = async (fn: () => Promise<Gm1Project>) => {
@@ -77,7 +87,7 @@ export function GiveMinutePanel({ pid, cutKey, onClose }: { pid: string; cutKey:
       </section>
 
       <section className="card">
-        <h3>1 · Effect plan</h3>
+        <h3>1 · Effect plan – watch it on the left</h3>
         <div className="row-buttons">
           <button className="btn" disabled={running || !src.ready || !!src.too_long}
             title="The app reads your words and suggests an effect for every sentence"
@@ -127,8 +137,19 @@ export function GiveMinutePanel({ pid, cutKey, onClose }: { pid: string; cutKey:
                 <tbody>
                   {plan.rows.map((r) => (
                     <PlanRow key={r.id} r={r} open={open === r.id} busy={locked} menu={plan.menu}
+                      now={!stale && r.status !== "deleted" && bus.time >= r.t0 && bus.time < r.t1}
+                      onPlay={stale ? undefined : () => gm1Bus.seek(r.t0, true, r.t1)}
                       onOpen={() => setOpen(open === r.id ? null : r.id)}
-                      onAct={(action, type, variant) => { setOpen(null); void act(() => api.gm1Row(sid, r.id, action, type, variant)); }} />
+                      onAct={(action, type, variant) => {
+                        setOpen(null);
+                        void act(async () => {
+                          const v = await api.gm1Row(sid, r.id, action, type, variant);
+                          // show this row at once: a still of the new look now, the moving part as soon as it is ready
+                          const nr = v.plan?.rows.find((x) => x.id === r.id);
+                          if (nr && action !== "accept") gm1Bus.seek(action === "delete" ? nr.t0 + 0.3 : nr.still_t, false);
+                          return v;
+                        });
+                      }} />
                   ))}
                 </tbody>
               </table>
@@ -145,12 +166,35 @@ export function GiveMinutePanel({ pid, cutKey, onClose }: { pid: string; cutKey:
 
       {plan && (
         <section className="card">
-          <h3>2 · Test stills</h3>
+          <h3>2 · Your OK and the full video</h3>
+          <p className="small muted">Watch the preview on the left (▶ on a row plays just that row). When you like it, tick the box –
+            only then the full-size video is rendered.</p>
+          <b className="small">Sound</b>
+          <div className="gm1-sound">
+            {SOUND.map(([k, label, hint]) => (
+              <label key={k} className={`chip ${st.sound === k ? "on" : ""}`} title={hint}>
+                <input type="radio" name="gm1-sound" hidden checked={st.sound === k} disabled={running} onChange={() => act(() => api.gm1Sound(sid, k))} />
+                {label}
+              </label>
+            ))}
+          </div>
+          <p className="small muted">{SOUND.find((x) => x[0] === st.sound)?.[2]} The first file always keeps your original sound.</p>
+          <label className="check-line small" style={{ display: "flex", gap: 8, alignItems: "center", margin: "10px 0" }}>
+            <input type="checkbox" checked={st.approved} disabled={locked || !(st.stills || pv?.complete)} onChange={(e) => act(() => api.gm1Approve(sid, e.target.checked))} />
+            I have watched the preview – render the full video like this.
+          </label>
+          <div className="row-buttons">
+            <button className="btn" disabled={locked || !st.approved} onClick={() => act(() => api.gm1Job(sid, "render"))}
+              title={st.approved ? "Render the full video in the original size" : "Only possible after your OK"}>⬆ Render the full video</button>
+            {!st.approved && <span className="small muted">{st.stills || pv?.complete ? "Tick the box above first." : "The preview on the left is still being made – one moment."}</span>}
+          </div>
+          <details className="small gm1-stills-opt" open={!!st.stills}>
+            <summary>Optional: 12 test stills, sharper than the preview (exact edges around your hair)</summary>
           <div className="row-buttons">
             <button className="btn" disabled={locked} title="12 pictures from the video with the effects, one at every change"
               onClick={() => act(() => api.gm1Job(sid, "stills"))}>{st.stills ? "Make the test stills again" : "Make test stills"}</button>
           </div>
-          {!st.stills && <p className="small muted">No stills yet{plan && " – or the plan was changed since the last ones"}. Look at them before the full render.</p>}
+          {!st.stills && <p className="small muted">Not needed for your OK. Useful when you want to check a giant word behind you very exactly.</p>}
           {st.stills && (
             <>
               <p className="small muted">Check: nothing over your face, nothing cut off, nothing behind the timer. Click a picture to see it bigger.</p>
@@ -166,31 +210,7 @@ export function GiveMinutePanel({ pid, cutKey, onClose }: { pid: string; cutKey:
               {st.stills.missing_masks > 0 && <p className="small gm1-check">⚠ For {st.stills.missing_masks} picture(s) you could not be cut out – the giant word is in front there.</p>}
             </>
           )}
-        </section>
-      )}
-
-      {plan && (
-        <section className="card">
-          <h3>3 · Your OK and the full video</h3>
-          <b className="small">Sound</b>
-          <div className="gm1-sound">
-            {SOUND.map(([k, label, hint]) => (
-              <label key={k} className={`chip ${st.sound === k ? "on" : ""}`} title={hint}>
-                <input type="radio" name="gm1-sound" hidden checked={st.sound === k} disabled={running} onChange={() => act(() => api.gm1Sound(sid, k))} />
-                {label}
-              </label>
-            ))}
-          </div>
-          <p className="small muted">{SOUND.find((x) => x[0] === st.sound)?.[2]} The first file always keeps your original sound.</p>
-          <label className="check-line small" style={{ display: "flex", gap: 8, alignItems: "center", margin: "10px 0" }}>
-            <input type="checkbox" checked={st.approved} disabled={locked || !st.stills} onChange={(e) => act(() => api.gm1Approve(sid, e.target.checked))} />
-            I have looked at the test stills – render the full video like this.
-          </label>
-          <div className="row-buttons">
-            <button className="btn" disabled={locked || !st.approved} onClick={() => act(() => api.gm1Job(sid, "render"))}
-              title={st.approved ? "Render the full video in the original size" : "Only possible after your OK"}>⬆ Render the full video</button>
-            {!st.approved && <span className="small muted">{st.stills ? "Tick the box above first." : "Make the test stills first."}</span>}
-          </div>
+          </details>
           {st.result && (
             <div className="gm1-result">
               <video controls preload="metadata" src={file(st.result.video)} />
@@ -209,7 +229,7 @@ export function GiveMinutePanel({ pid, cutKey, onClose }: { pid: string; cutKey:
 
       {plan && (
         <section className="card">
-          <h3>4 · Thumbnail, title and description</h3>
+          <h3>3 · Thumbnail, title and description</h3>
           <div className="row-buttons">
             <label className="btn ghost small-btn">{st.photo ? `Photo: ${st.photo.name} – replace` : "Upload your own photo for the thumbnail"}
               <input type="file" accept="image/*" hidden disabled={running}
@@ -249,16 +269,19 @@ export function GiveMinutePanel({ pid, cutKey, onClose }: { pid: string; cutKey:
   );
 }
 
-function PlanRow({ r, open, busy, menu, onOpen, onAct }: {
+function PlanRow({ r, open, busy, menu, now, onPlay, onOpen, onAct }: {
   r: Gm1Row; open: boolean; busy: boolean; menu: { type: string; variant: string; label: string }[];
-  onOpen: () => void; onAct: (action: string, type?: string, variant?: string) => void;
+  now: boolean; onPlay?: () => void; onOpen: () => void; onAct: (action: string, type?: string, variant?: string) => void;
 }) {
   const hook = r.type === "hook";
   const deleted = r.status === "deleted";
   return (
     <>
-      <tr className={`gm1-row ${r.status}`}>
-        <td className="gm1-time">{time(r.t0)}</td>
+      <tr className={`gm1-row ${r.status} ${now ? "now" : ""}`}>
+        <td className="gm1-time">
+          {onPlay && !deleted && <button className="gm1-play" title="Play just this row in the preview on the left" aria-label={`Play the row at ${time(r.t0)}`} onClick={onPlay}>▶</button>}
+          {time(r.t0)}
+        </td>
         <td data-l="You say">{r.spoken}</td>
         <td data-l="Effect"><b>{r.effect}</b>{r.alts.length > 0 && !deleted && <span className="gm1-alt-n" title="Other ideas for this spot"> · {r.alts.length} other ideas</span>}</td>
         <td className="gm1-text" data-l="On screen">{deleted ? "–" : r.text}</td>

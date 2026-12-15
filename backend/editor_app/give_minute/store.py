@@ -20,7 +20,7 @@ from PIL import Image
 
 from .. import fsutil, media, projects
 from ..errors import UserError
-from . import analysis, builders, extras, masks, planner, render, sound, source
+from . import analysis, builders, extras, masks, planner, preview, render, sound, source
 
 PHOTO_EXT = {".jpg", ".jpeg", ".png", ".webp"}
 MAX_SECONDS = 180                 # the mode is for ~1-minute videos
@@ -104,11 +104,16 @@ def view(sid: str) -> dict:
         out["stale"] = bool(plan)
     if plan:
         dur = st["video"]["info"]["duration"] if st.get("video") else 60.0
-        out["plan"] = {"rows": planner.table(plan["rows"]), "source": plan["source"], "notes": plan.get("notes", []),
+        rows = planner.table(plan["rows"])
+        for r in rows:                                  # where the player jumps to / which picture shows the row best
+            r["t1"] = round(min(r["t1"], dur), 2)
+            r["still_t"] = round(max(r["t0"], r["t1"] - 0.12), 2)
+        out["plan"] = {"rows": rows, "source": plan["source"], "notes": plan.get("notes", []),
                        "topic": plan.get("topic", ""), "llm": plan.get("llm"), "checks": planner.check(plan["rows"], dur, [h for h in planner.history() if h.get("sid") != sid]),
                        "menu": menu()}
     else:
         out["plan"] = None
+    out["preview"] = None if out["stale"] else preview.status(sid, st)
     from .. import claude
     out["claude"] = claude.available()
     return out
@@ -217,7 +222,11 @@ def edit_row(sid: str, rid: str, action: str, typ: str = "", variant: str = "", 
         else:
             raise UserError("Unknown action.")
         _reset(st, plan=False)
-    return update(sid, fn)
+    st = update(sid, fn)
+    if action != "accept":                                # the pictures changed → the preview of that part is redone
+        r = next((r for r in st["plan"]["rows"] if r["id"] == rid), None)
+        preview.request(sid, r["t0"] if r else None)
+    return st
 
 
 def accept_all(sid: str) -> dict:
@@ -245,7 +254,9 @@ def add_note(sid: str, note: str) -> dict:
             st["plan"]["rows"] = planner.finish(st["plan"]["rows"], fixed, st["video"]["info"]["duration"],
                                                 builders.find_hook(fixed))
             _reset(st, plan=False)
-    return update(sid, fn)
+    st = update(sid, fn)
+    preview.request(sid)
+    return st
 
 
 def set_sound(sid: str, mode: str) -> dict:
@@ -259,8 +270,9 @@ def approve(sid: str, yes: bool = True) -> dict:
         _need_plan(st)
         if yes:
             _fresh(sid, st)
-        if yes and not st.get("stills"):
-            raise UserError("Please make the test stills first and look at them – then you can approve.")
+        if yes and not st.get("stills") and not preview.complete(sid, st):
+            raise UserError("Please wait until the preview on the left is complete and watch it (or make the test "
+                            "stills) – then you can give your OK.")
         st["approved"] = bool(yes)
     return update(sid, fn)
 
@@ -298,6 +310,10 @@ def enqueue(sid: str, kind: str) -> dict:
         _worker = threading.Thread(target=_work, daemon=True, name="give-minute")
         _worker.start()
     return view(sid)
+
+
+def worker_alive() -> bool:
+    return _worker is not None and _worker.is_alive()
 
 
 def cancel(sid: str) -> dict:
@@ -385,6 +401,7 @@ def make_plan(sid: str) -> None:
         s["result"] = None
         _reset(s, plan=False)
     update(sid, fn)
+    preview.request(sid)                                  # the player on the left starts filling right away
 
 
 def _renderer(sid: str, st: dict, width: int | None = None):

@@ -2271,6 +2271,36 @@ def gm1_approve(pid: str, body: Gm1ApproveBody):
     return store.view(pid)
 
 
+class Gm1PreviewBody(BaseModel):
+    focus: float | None = None
+
+
+@app.post("/api/projects/{pid}/gm1/preview")
+def gm1_preview(pid: str, body: Gm1PreviewBody):
+    """Bring the live preview up to date in the background (the moment she looks at first)."""
+    from .give_minute import preview, store
+
+    preview.request(pid, body.focus)
+    return store.view(pid)
+
+
+@app.get("/api/projects/{pid}/gm1/preview/{name}")
+def gm1_preview_file(pid: str, name: str):
+    from .give_minute import preview
+
+    if not re.fullmatch(r"pv_\d+\.mp4", name) or not (preview.folder(pid) / name).exists():
+        raise UserError("This preview does not exist any more.")
+    return FileResponse(preview.folder(pid) / name, media_type="video/mp4", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/projects/{pid}/gm1/frame")
+def gm1_frame(pid: str, t: float = 0.0):
+    """One picture of the current plan at this moment – at once, while the moving preview is still rendering."""
+    from .give_minute import preview
+
+    return FileResponse(preview.still(pid, t), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
 @app.get("/api/projects/{pid}/gm1/file/{name}")
 def gm1_file(pid: str, name: str, download: int = 0):
     from .give_minute import store

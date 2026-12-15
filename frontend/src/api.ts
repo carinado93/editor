@@ -380,6 +380,8 @@ export interface StudioTrack { file: string; title: string; bpm: number; duratio
 
 export interface Gm1Row {
   id: string; t0: number; t1: number; spoken: string; type: string; variant: string; effect: string; text: string; why: string;
+  /** best moment to look at this row (shortly before it ends) */
+  still_t: number;
   status: "proposed" | "accepted" | "deleted"; alts: { type: string; variant: string; why: string; label: string }[];
 }
 /** valid: true = checked and works, false = expired / deleted / no credit (see code + problem), null = not checked (e.g. no internet). */
@@ -396,6 +398,10 @@ export interface Gm1Project {
     /** why Claude was (not) used: code = no_key | auth | billing | network | timeout | unreadable | too_few | build | cut | … */
     llm?: { asked: boolean; ok: boolean; code: string; reason: string; attempts: number; filled: number } | null; menu: { type: string; variant: string; label: string }[] } | null;
   stills: { tile: string; frames: { t: number; file: string }[]; missing_masks: number; made: number } | null;
+  /** live preview of the current plan: `file` = joined video; a window with shown=false is not up to date in it */
+  preview: { file: string | null; version: number; width: number; height: number; duration: number; fps: number;
+    windows: { t0: number; t1: number; ready: boolean; shown: boolean; key: string }[]; done: number; total: number; complete: boolean;
+    working: boolean; now: number | null; error: string | null; last_seconds: number | null } | null;
   result: { video: string; checks: { name: string; ok: boolean; value: string }[]; missing_masks: number;
     sound: { file: string; mode: string; sounds: number; per_minute: number } | null } | null;
   extras: { thumbnail: string; thumb_source: string; thumb: { bytes: number }; made: number; titles: string[]; description: string;
@@ -642,6 +648,9 @@ export const api = {
     call<Gm1Project>(`/api/projects/${sid}/gm1/sound`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode }) }),
   gm1Approve: (sid: string, approved: boolean) =>
     call<Gm1Project>(`/api/projects/${sid}/gm1/approve`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ approved }) }),
+  gm1Preview: (sid: string, focus?: number) => call<Gm1Project>(`/api/projects/${sid}/gm1/preview`, json({ focus: focus ?? null })),
+  gm1PreviewFile: (sid: string, name: string) => `/api/projects/${sid}/gm1/preview/${encodeURIComponent(name)}`,
+  gm1Frame: (sid: string, t: number, key: string) => `/api/projects/${sid}/gm1/frame?t=${t.toFixed(3)}&k=${key}`,
   gm1File: (sid: string, name: string, download = false) => `/api/projects/${sid}/gm1/file/${encodeURIComponent(name)}?download=${download ? 1 : 0}`,
   studioMeta: () => call<StudioMeta>("/api/studio"),
   studioNew: (name: string) => call<StudioProject>("/api/studio", json({ name })),
