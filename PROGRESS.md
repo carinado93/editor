@@ -530,3 +530,32 @@ All drawn from scratch in Carina's colours/fonts – no CapCut assets (templates
   format (only as planner example). The Claude planner path is tested with a fake answer only (no key here).
 - Open for Carina: frame-0 text vs fade-in; thumbnail from a video frame is only a fallback (her photo is better);
   face-box calibration comes from one video; `scipy` (music) is used via pymatting, not listed in pyproject.
+
+### 2026-12-15 – "Give me 1 minute" moved into the project's Effects tab (branch `give-me-1-minute`)
+- Her decision: no separate top-level tab and no separate upload. The tab, its route and the standalone `/api/gm1`
+  routes are gone. The mode opens from a card at the top of a project's Effects tab
+  (`frontend/src/give-minute/GiveMinutePanel.tsx`, used in `ProjectView.tsx`; the normal effects list stays mounted
+  underneath). API now under `/api/projects/{pid}/gm1/…`; data in `<project>/gm1/`.
+- Input (`give_minute/source.py`): the project's original with her cuts applied, rendered once with the normal cut
+  render (`render.render`, no zoom / subtitles / loudness / noise filter) into `gm1/schnitt.mp4` as a near-lossless
+  intermediate (new optional `encoder` option in `render.py`, default unchanged). It is re-rendered only when the kept
+  ranges change. Words come from the project's transcript, without struck words, moved onto the cut time line with
+  `subtitles.TimeMap`. The original file is only read.
+- Stale rule: the plan stores a signature of original + kept ranges + struck words. If she changes a cut afterwards,
+  the panel shows a red note and stills / OK / row edits / render / thumbnail are refused until "Suggest a new plan".
+  Taking the change back makes the plan valid again.
+- What is combined (also written in the panel): her cuts + the Give-me-1-minute layers. NOT combined: stickers and
+  text effects of the Effects tab, subtitles/highlighted words, time-lapse ranges, zoom at cuts, sound polish. Reason:
+  the masks for the giant words behind her need the clean picture. The normal render is untouched.
+- Text pieces: a new piece at sentence end, new transcript segment, a cut in the middle of speech, a comma; pieces
+  over 10 words are split near the middle at a comma or before and/but/because/so (a fixed split after word 10 tore
+  the hook sentence apart and gave the topic "YOU").
+- Dropped: SRT upload (its times belong to the uncut video and to another wording; not cheap to do right). `srt.py`
+  stays for the examples and tests. Wrong words from speech recognition are corrected in the project's transcript or
+  with the note field.
+- Checked on her `startingover.mp4` (1280-wide copy) as a project with one time cut ("Guess what?") and one struck
+  sentence: whole flow in Chromium; the rendered video was transcribed again and its word times compared with the
+  plan's: 169 of 169 words found, median difference 0.007 s, 95 % under 0.04 s, cut words not heard.
+- Known limits: with cuts the video is encoded twice (CRF 13 intermediate, then the final) and the cut sound is
+  re-encoded once by the cut render (AAC 192k); without cuts the sound is copied. The check line still says
+  "original" where it means her cut video. Frame 0, thumbnail photo and reel cover: unchanged, still open with her.
