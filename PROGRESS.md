@@ -596,3 +596,12 @@ All drawn from scratch in Carina's colours/fonts – no CapCut assets (templates
 - Checked in Chromium (Playwright) with a synthetic project and a 1280-wide copy of her "Starting over" clip.
   Not checked: a long recording (30 min+) for speed, Windows, a touch screen.
 - `frontend/dist` is rebuilt on this branch; after merging with other frontend branches it must be built again.
+
+### 2026-12-15 – Cut first, then texts and effects (her wish)
+- New step in the Cut tab of YouTube projects: "✓ My cut is finished → texts & effects" (`cutstore.set_cut_done`,
+  `POST /cuts/done`, field `cut_done` in schnitte.json; not an undo step). Until then the Effects and Reels & texts tabs
+  show "First finish your cut"; Render stays open. New projects start with `cut_done = False`; older projects and reels
+  count as finished.
+- The automatic animation suggestions (`auto_animations`) now run when the cut is finished (in the background), not at
+  import, so they refer to the finished cut.
+- While the Cut tab is open the player and timeline show no texts/effects (clean picture for cutting).

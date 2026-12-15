@@ -351,6 +351,15 @@ def cut_undo(pid: str):
     return cutstore.undo(pid)
 
 
+class CutDoneBody(BaseModel):
+    done: bool = True
+
+
+@app.post("/api/projects/{pid}/cuts/done")
+def cut_done(pid: str, body: CutDoneBody):
+    return cutstore.set_cut_done(pid, body.done)
+
+
 # ---------- CapCut-style timeline: redo, restore an automatic cut, filmstrip, waveform ----------
 @app.post("/api/projects/{pid}/cuts/redo")
 def cut_redo(pid: str):

@@ -196,6 +196,11 @@ export function ProjectView({ id }: { id: string }) {
   const cutMode = project?.mode === "youtube" && !!cuts;
   const reelMode = project?.mode === "reel" && !!cuts;
   const editMode = cutMode || reelMode;
+  // Erst schneiden, dann Texte und Effekte: im Schnitt-Reiter ist das Bild sauber, die anderen Reiter öffnen sich
+  // erst nach "My cut is finished"
+  const cutDone = !cutMode || cuts?.cutlist.cut_done !== false;
+  const cutting = cutMode && panel === "cut";
+  const locked = (k: string) => !cutDone && (k === "effects" || k === "package");
 
   // Wort → Erkennung (für Tooltip und "Schnitt zurücknehmen")
   const detOf = useMemo(() => {
@@ -604,7 +609,7 @@ export function ProjectView({ id }: { id: string }) {
         <div className="player card">
           {project.step !== "pruefen" && project.step !== "ton" && project.step !== "vorschau" && project.info ? (
             <div className="video-wrap">
-              {liveFx && (
+              {liveFx && !cutting && (
                 <video key={liveFx.id + liveFx.v} ref={liveRef} className="fx-live" src={`/api/projects/${id}/effects/live/${liveFx.id}?v=${liveFx.v}`}
                   muted playsInline preload="auto" style={{ opacity: 0 }}
                   onLoadedData={(e) => { syncLive(); e.currentTarget.style.opacity = "1"; }}
@@ -628,7 +633,7 @@ export function ProjectView({ id }: { id: string }) {
                   }}>{fixing ? "Rebuilding the preview … (about a minute)" : "Fix preview"}</button>
                 </div>
               )}
-              {editMode && (preview || reelMode) && cuts && <TextOverlay time={time} cuts={cuts} words={words} subLines={subLines} faceBox={faceBox} portrait={portrait} />}
+              {editMode && (preview || reelMode) && cuts && !cutting && <TextOverlay time={time} cuts={cuts} words={words} subLines={subLines} faceBox={faceBox} portrait={portrait} />}
             </div>
           ) : (
             <div className="player-placeholder muted">Creating preview video …</div>
@@ -643,7 +648,7 @@ export function ProjectView({ id }: { id: string }) {
               <CutTimeline id={id} cuts={cuts!} duration={duration} time={time} fps={project.info?.fps ?? 25} keep={keep}
                 removed={removed} busy={busy} run={run} stripV={project.preview_v}
                 onSeek={(t) => { if (video.current) { video.current.pause(); video.current.currentTime = Math.max(0, Math.min(duration, t)); } }}
-                onTouch={() => setSel(null)} fx={fxItems.map((o) => ({ id: o.id, start: o.start, end: o.end, type: o.type ?? "", lane: fxLanes.lane[o.id] ?? 0 }))} fxNow={liveFx?.id}
+                onTouch={() => setSel(null)} fx={cutting ? [] : fxItems.map((o) => ({ id: o.id, start: o.start, end: o.end, type: o.type ?? "", lane: fxLanes.lane[o.id] ?? 0 }))} fxNow={liveFx?.id}
                 onFx={(fid, start) => { setPanel("effects"); seek(start, false); window.dispatchEvent(new CustomEvent("cc-select-fx", { detail: fid })); }} />
               <div className="rm-legend small">
                 {([["pause", "Pauses"], ["slip", "Slips / retakes"], ["gaze", "No eye contact"], ["filler", "Filler words"], ["manual", "Removed by you"]] as const)
@@ -681,12 +686,30 @@ export function ProjectView({ id }: { id: string }) {
             <div className="cc-tabs" role="tablist">
               {([["cut", cutMode ? "✂ Cut" : "📝 Texts"], ["effects", "✨ Effects"], ["render", "🎬 Render"],
                  ...(cutMode || reelMode ? [["package", cutMode ? "📦 Reels & texts" : "📦 Reel package"]] : [])] as [string, string][]).map(([k, label]) => (
-                <button key={k} role="tab" aria-selected={panel === k} className={panel === k ? "on" : ""} onClick={() => setPanel(k)}>{label}</button>
+                <button key={k} role="tab" aria-selected={panel === k} className={`${panel === k ? "on" : ""} ${locked(k) ? "locked" : ""}`}
+                  title={locked(k) ? "Finish your cut first" : undefined} onClick={() => setPanel(k)}>{label}{locked(k) ? " 🔒" : ""}</button>
               ))}
             </div>
           )}
           <div className="cc-panel" hidden={!!editMode && !!cuts && panel !== "cut"}>
             {editMode && cuts && <AskClaude id={id} onCuts={setCuts} canUndo={cuts.can_undo} />}
+            {cutMode && cuts && (
+              <div className={`cut-step ${cutDone ? "done" : ""}`}>
+                {cutDone ? (
+                  <>
+                    <span><strong>✓ Cut finished.</strong> <span className="muted small">Texts and effects sit on this cut. You can still change the cut.</span></span>
+                    <button className="link" disabled={busy} onClick={() => void run(() => api.cutDone(id, false))}>cut again without texts</button>
+                  </>
+                ) : (
+                  <>
+                    <span><strong>Step 1: cut.</strong> <span className="muted small">Texts and effects come after the cut is finished, so nothing is in your way here.</span></span>
+                    <button className="btn" disabled={busy} onClick={() => void run(async () => { const v = await api.cutDone(id, true); setPanel("effects"); [15000, 45000, 90000].forEach((ms) => setTimeout(() => { void api.cuts(id).then(setCuts).catch(() => {}); }, ms)); return v; })}>
+                      ✓ My cut is finished → texts &amp; effects
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
             {cutMode && cuts && (
               <div className="card cut-bar">
                 <div className="cut-stats">
@@ -931,7 +954,19 @@ export function ProjectView({ id }: { id: string }) {
           </div>
           {editMode && cuts && (
             <>
-              <div className="cc-panel" hidden={panel !== "effects"}>
+              {!cutDone && (panel === "effects" || panel === "package") && (
+                <div className="cc-panel">
+                  <section className="card cut-first">
+                    <h3>First finish your cut</h3>
+                    <p className="muted">Texts, effects and reels are placed on the finished cut. That way nothing shifts when you still remove a pause or a sentence.</p>
+                    <div className="row">
+                      <button className="btn" disabled={busy} onClick={() => void run(() => api.cutDone(id, true))}>✓ My cut is finished</button>
+                      <button className="link" onClick={() => setPanel("cut")}>← back to the cut</button>
+                    </div>
+                  </section>
+                </div>
+              )}
+              <div className="cc-panel" hidden={panel !== "effects" || !cutDone}>
                 {gm1Open ? (
                   <GiveMinutePanel pid={id} cutKey={JSON.stringify([cuts.evaluation.keep, cuts.evaluation.flags.map((f) => (f ? 1 : 0)).join("")])} onClose={() => setGm1Open(false)} />
                 ) : (
@@ -950,7 +985,7 @@ export function ProjectView({ id }: { id: string }) {
                   keep={cutMode ? cuts.evaluation.keep : undefined} />}
                 </div>
                     </div>
-              <div className="cc-panel" hidden={panel !== "package"}>
+              <div className="cc-panel" hidden={panel !== "package" || !cutDone}>
           {cutMode && <YoutubePackage id={id} />}
                 {reelMode && cuts && <ReelPackage id={id} cuts={cuts} onCuts={setCuts} time={time} duration={duration} />}
               </div>

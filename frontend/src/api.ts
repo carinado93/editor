@@ -188,6 +188,7 @@ export interface CutView {
     fx_allowed?: string[];
     render_options: RenderOptions;
     time_cuts?: [number, number][];
+    cut_done?: boolean;
     text_language?: string;
     texts_original?: Overlay[];
   };
@@ -501,6 +502,8 @@ export const api = {
   cutSettings: (id: string, settings: Partial<CutSettings>) =>
     call<CutView>(`/api/projects/${id}/cuts/settings`, { ...json(settings), method: "PUT" }),
   resetCuts: (id: string) => call<CutView>(`/api/projects/${id}/cuts/reset`, { method: "POST" }),
+  cutDone: (id: string, done: boolean) =>
+    call<CutView>(`/api/projects/${id}/cuts/done`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ done }) }),
   undo: (id: string) => call<CutView>(`/api/projects/${id}/cuts/undo`, { method: "POST" }),
   renderOptions: (id: string, o: Partial<RenderOptions>) =>
     call<CutView>(`/api/projects/${id}/cuts/render-options`, { ...json(o), method: "PUT" }),

@@ -131,6 +131,7 @@ def create(pid: str, transcript: dict | None = None) -> dict:
     if reel:
         cl["render_options"] = dict(REEL_RENDER_DEFAULTS)
         cl["overlays"] = default_hook(t)
+    cl["cut_done"] = bool(reel)   # YouTube-Projekte: Texte und Effekte kommen erst nach dem fertigen Schnitt
     cl["overrides"] = {}
     cl["history"] = []
     cl["noises"] = _noises(pid, t)
@@ -210,6 +211,7 @@ def view(pid: str, cutlist: dict | None = None) -> dict:
     ev = cuts.evaluate(t, cl)
     public = {k: v for k, v in cl.items() if k not in ("history", "redo", "fx_versions", "_ts", "silences")}
     public.setdefault("buzzwords", [])
+    public["cut_done"] = bool(cl.get("cut_done", True))   # ältere Projekte: wie bisher sofort alles
     public.setdefault("overlays", [])
     defaults = REEL_RENDER_DEFAULTS if cl["settings"].get("no_cuts") else RENDER_DEFAULTS
     public["render_options"] = {**defaults, **cl.get("render_options", {})}
@@ -557,12 +559,33 @@ def suggest_animations(pid: str, engine: str) -> dict:
     return view_
 
 
+def set_cut_done(pid: str, done: bool) -> dict:
+    """Ihr Schritt "Mein Schnitt ist fertig". Erst danach kommen Texte und Effekte (und die automatischen
+    Animations-Vorschläge, die sich dann auf den fertigen Schnitt beziehen). Kein Rückgängig-Schritt."""
+    with _lock:
+        cl = load(pid)
+        cl["cut_done"] = bool(done)
+        _save(pid, cl)
+    if done:
+        import threading
+
+        def later():
+            try:
+                auto_animations(pid)   # kann mit Claude eine halbe Minute dauern → nicht im Klick warten
+            except Exception:  # noqa: BLE001 – Zusatz, darf den Schritt nie stören
+                pass
+        threading.Thread(target=later, daemon=True).start()
+    return view(pid)
+
+
 def auto_animations(pid: str) -> None:
     """Einmal pro YouTube-Projekt automatisch Animationen setzen: mit Claude, wenn der Schlüssel da ist,
     sonst kostenlos mit Ollama. Klappt beides nicht, bleibt es leer (Knopf im YouTube-Paket)."""
     from . import claude
     cl = load(pid)
     if cl.get("anim_auto") or cl["settings"].get("no_cuts"):
+        return
+    if not cl.get("cut_done", True):   # erst schneiden, dann Texte/Effekte (ihr Wunsch 15.12.2026)
         return
     if cl.get("buzz_auto") == "ollama":
         # Die alten automatischen Buzzwords der lokalen KI waren unbrauchbar (nur am Videoende) → weg damit

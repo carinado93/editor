@@ -208,3 +208,25 @@ def test_waveform_reads_stereo_and_other_rates(tmp_path):
         w.writeframes(x.tobytes())
     pk = filmstrip.peaks(f)
     assert len(pk) == 100 and pk[:49].max() == 0 and pk[51:].min() > 200
+
+
+def test_cut_first_then_texts_and_effects(monkeypatch):
+    # her wish 15 Dec: texts and effects come only after the cut is finished
+    t = transcript(words_of("one two three four five six seven eight"))
+    db = _store(monkeypatch, t)
+    called = []
+    monkeypatch.setattr(cutstore, "auto_animations", lambda pid: called.append(pid))
+    assert cutstore.view("p")["cutlist"]["cut_done"] is True          # older projects: as before
+    db["cl"]["cut_done"] = False                                      # a new YouTube project starts here
+    assert cutstore.view("p")["cutlist"]["cut_done"] is False
+    v = cutstore.set_cut_done("p", True)
+    assert v["cutlist"]["cut_done"] is True
+    import time
+    for _ in range(50):
+        if called:
+            break
+        time.sleep(0.02)
+    assert called == ["p"]                                            # suggestions are made now, on the finished cut
+    v = cutstore.set_cut_done("p", False)
+    assert v["cutlist"]["cut_done"] is False and called == ["p"]
+    assert not v["can_undo"]                                          # the step itself is no undo step

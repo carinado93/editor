@@ -2686,3 +2686,11 @@ body.demo * { scroll-behavior: smooth; }
 .cct-link:disabled { opacity: .5; cursor: default; }
 /* the taller timeline needs room under the player: the video gives some of its height */
 .cc-workspace .player:has(.cct) video { max-height: max(180px, calc(100vh - 490px)); }
+
+/* ---------- step order: cut first, then texts & effects ---------- */
+.cut-step { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 16px;
+  border-radius: 14px; background: #efe9f7; border: 1px solid #d9cdea; margin-bottom: 12px; }
+.cut-step.done { background: #f1f4e8; border-color: #d8dfc2; padding: 8px 16px; }
+.cut-first { text-align: left; }
+.cut-first .row { display: flex; gap: 16px; align-items: center; margin-top: 12px; }
+.cc-tabs button.locked { opacity: 0.6; }
