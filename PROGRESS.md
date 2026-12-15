@@ -682,3 +682,13 @@ All drawn from scratch in Carina's colours/fonts – no CapCut assets (templates
 - The hook only takes the same number of words (the template needs the word positions). The speech check does not
   flag her own words as "not spoken". Stars only matter in effects that use `strongest()` (giant word, smash, stamp …);
   brown cards pick their big word by position.
+
+## 15 Dec 2026 – Give me 1 minute: her own size and position per row
+
+- Under every row: Size − / + (10 % steps, 40–250 %) and Position ← → ↑ ↓ (3 % of the picture per click),
+  "↺ as designed". Row field `adj` {scale, dx, dy}; `planner.relook`, `PUT /gm1/row/{rid}/look`.
+- Generic in `render.draw_item`: an adjusted element is drawn on black and on white, the difference gives its
+  alpha, the layer is scaled around the middle of the finished element (cached, so it does not wander while words
+  come in) and shifted. No effect code was touched; giant words stay behind her (the layer goes in before the mask).
+  Camera effects (punch, blur push) are not adjusted. She can push text out of the picture – no clamp yet.
+- Checked on stills: hook, giant word + word pop, brown card. Dragging directly on the preview is not built.

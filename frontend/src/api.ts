@@ -390,6 +390,8 @@ export interface Gm1Row {
   flags: string[]; moved: boolean; end_set: boolean;
   /** the words this effect is built from, as she can edit them (*word* = the big word); own_text = she changed them */
   say: string; own_text: boolean;
+  /** her own size / position: scale (1 = as designed), dx / dy in % of the picture */
+  adj: { scale: number; dx: number; dy: number }; own_look: boolean;
   status: "proposed" | "accepted" | "deleted"; alts: { type: string; variant: string; why: string; label: string }[];
 }
 /** valid: true = checked and works, false = expired / deleted / no credit (see code + problem), null = not checked (e.g. no internet). */
@@ -658,6 +660,8 @@ export const api = {
     call<Gm1Project>(`/api/projects/${sid}/gm1/approve`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ approved }) }),
   gm1RowTime: (sid: string, rid: string, body: { start?: number; end?: number; snap?: boolean }) =>
     call<Gm1Project>(`/api/projects/${sid}/gm1/row/${rid}/time`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+  gm1RowLook: (sid: string, rid: string, body: { scale?: number; dx?: number; dy?: number; reset?: boolean }) =>
+    call<Gm1Project>(`/api/projects/${sid}/gm1/row/${rid}/look`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
   gm1RowText: (sid: string, rid: string, text: string) =>
     call<Gm1Project>(`/api/projects/${sid}/gm1/row/${rid}/text`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) }),
   gm1Preview: (sid: string, focus?: number) => call<Gm1Project>(`/api/projects/${sid}/gm1/preview`, json({ focus: focus ?? null })),

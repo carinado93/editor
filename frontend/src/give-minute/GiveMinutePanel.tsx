@@ -152,6 +152,12 @@ export function GiveMinutePanel({ pid, cutKey, onClose }: { pid: string; cutKey:
                       onPlay={stale ? undefined : () => gm1Bus.seek(r.t0, true, r.t1)}
                       time={bus.time} onTime={(body) => rowTime(r.id, body)}
                       onOpen={() => setOpen(open === r.id ? null : r.id)}
+                      onLook={(body) => void act(async () => {
+                        const v = await api.gm1RowLook(sid, r.id, body);
+                        const nr = v.plan?.rows.find((x) => x.id === r.id);
+                        if (nr) gm1Bus.seek(nr.still_t, false);
+                        return v;
+                      })}
                       onText={(text) => void act(async () => {
                         const v = await api.gm1RowText(sid, r.id, text);
                         const nr = v.plan?.rows.find((x) => x.id === r.id);
@@ -287,8 +293,8 @@ export function GiveMinutePanel({ pid, cutKey, onClose }: { pid: string; cutKey:
   );
 }
 
-function PlanRow({ r, open, busy, menu, now, time: playhead, onPlay, onOpen, onAct, onTime, onText }: {
-  onText: (text: string) => void;
+function PlanRow({ r, open, busy, menu, now, time: playhead, onPlay, onOpen, onAct, onTime, onText, onLook }: {
+  onText: (text: string) => void; onLook: (body: { scale?: number; dx?: number; dy?: number; reset?: boolean }) => void;
   r: Gm1Row; open: boolean; busy: boolean; menu: { type: string; variant: string; label: string }[];
   now: boolean; time: number; onPlay?: () => void; onOpen: () => void; onAct: (action: string, type?: string, variant?: string) => void;
   onTime: (body: { start?: number; end?: number; snap?: boolean }) => void;
@@ -350,6 +356,18 @@ function PlanRow({ r, open, busy, menu, now, time: playhead, onPlay, onOpen, onA
                   {r.own_text
                     ? <button className="link small" disabled={busy} title="Show exactly the words you say again" onClick={() => onText("")}>↺ my spoken words</button>
                     : <span className="small muted" title="Some effects pick their big word by their own rule (for example the last word on a brown card).">*word* = big word, where the effect has one</span>}
+                </div>
+                <div className="gm1-look small">
+                  <span className="muted">Size</span>
+                  <button className="gm1-step" disabled={busy || r.adj.scale <= 0.4} aria-label="Smaller" title="Smaller" onClick={() => onLook({ scale: Math.round((r.adj.scale - 0.1) * 10) / 10 })}>−</button>
+                  <b className="gm1-pct">{Math.round(r.adj.scale * 100)} %</b>
+                  <button className="gm1-step" disabled={busy || r.adj.scale >= 2.5} aria-label="Bigger" title="Bigger" onClick={() => onLook({ scale: Math.round((r.adj.scale + 0.1) * 10) / 10 })}>+</button>
+                  <span className="muted gm1-look-gap">Position</span>
+                  <button className="gm1-step" disabled={busy} aria-label="Move left" title="Left" onClick={() => onLook({ dx: r.adj.dx - 3 })}>←</button>
+                  <button className="gm1-step" disabled={busy} aria-label="Move right" title="Right" onClick={() => onLook({ dx: r.adj.dx + 3 })}>→</button>
+                  <button className="gm1-step" disabled={busy} aria-label="Move up" title="Up" onClick={() => onLook({ dy: r.adj.dy - 3 })}>↑</button>
+                  <button className="gm1-step" disabled={busy} aria-label="Move down" title="Down" onClick={() => onLook({ dy: r.adj.dy + 3 })}>↓</button>
+                  {r.own_look && <button className="link" disabled={busy} title="Size and position as designed" onClick={() => onLook({ reset: true })}>↺ as designed</button>}
                 </div>
                 <TimeRange start={r.t0} end={r.t1} now={playhead} disabled={busy} onChange={change} />
                 <span className="gm1-nudge small" title="Move the start a little earlier / later">

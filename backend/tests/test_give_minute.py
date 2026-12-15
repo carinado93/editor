@@ -1184,3 +1184,33 @@ def test_her_own_text_for_a_row_keeps_the_times_of_the_spoken_words(data):
         planner.retext(p, ws, 57.2, hook["id"], "give me a minute")
     planner.retext(p, ws, 57.2, hook["id"], hook["spoken"].replace("minute", "MINUTE!"))
     assert p["rows"][0]["items"]
+
+
+def test_her_own_size_and_position_move_and_scale_what_a_row_draws(data):
+    """Her wish 15 Dec: bigger / smaller and positioning per row, like in the normal effects."""
+    import numpy as np
+    from editor_app.give_minute import render
+    ws = ex_words()
+    p = planner.plan(ws, 57.2, use_llm=False)
+    r = next(r for r in p["rows"] if r["type"] == "wordpop")
+    rid = r["id"]
+    def ink(plan):
+        row = next(x for x in plan["rows"] if x["id"] == rid)
+        rr = render.Renderer(planner.timeline([row], 57.2, None), 480, 270, 30.0, 57.2)
+        base = np.full((270, 480, 3), 90, np.uint8)
+        out = rr.frame(base.copy(), int((row["t1"] - 0.1) * 30))
+        d = np.abs(out.astype(int) - 90).sum(axis=2) > 40
+        ys, xs = np.nonzero(d)
+        return d.sum(), xs.mean(), ys.mean()
+    n0, x0, y0 = ink(p)
+    assert n0 > 50
+    planner.relook(p, ws, 57.2, rid, scale=1.5)
+    n1, x1, y1 = ink(p)
+    assert n1 > n0 * 1.6 and abs(x1 - x0) < 40 and abs(y1 - y0) < 40        # bigger, around the same middle
+    planner.relook(p, ws, 57.2, rid, scale=1.0, dx=10, dy=-10)
+    n2, x2, y2 = ink(p)
+    assert abs(n2 - n0) < n0 * 0.15 and 40 < x2 - x0 < 56 and -34 < y2 - y0 < -20   # 10 % of 480 / 270
+    row = next(x for x in planner.table(p["rows"]) if x["id"] == rid)
+    assert row["own_look"] and row["adj"] == {"scale": 1.0, "dx": 10.0, "dy": -10.0}
+    planner.relook(p, ws, 57.2, rid, reset=True)
+    assert ink(p) == (n0, x0, y0) and "adj" not in next(x for x in p["rows"] if x["id"] == rid)

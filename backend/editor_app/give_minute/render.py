@@ -25,6 +25,64 @@ CUT_TYPES = ("cutaway",)
 MASK_PAD = 2        # extra mask frames before/after a giant word
 
 
+def _layer(fn, t: float, it: dict, ctx: Ctx, shape) -> tuple[np.ndarray, np.ndarray]:
+    """What an effect draws, as a see-through layer: (colour already multiplied with alpha, alpha). Drawn once on
+    black and once on white – the difference is the alpha. Works for every effect without touching it."""
+    boxes, ctx.boxes = ctx.boxes, None
+    try:
+        k = np.zeros(shape, np.uint8)
+        w = np.full(shape, 255, np.uint8)
+        fn(k, t, it, ctx)
+        fn(w, t, it, ctx)
+    finally:
+        ctx.boxes = boxes
+    kf = k.astype(np.float32)
+    a = 1.0 - (w.astype(np.float32) - kf).mean(axis=2, keepdims=True) / 255.0
+    return kf, np.clip(a, 0.0, 1.0)
+
+
+_anchors: dict[str, tuple[float, float]] = {}
+
+
+def _anchor(fn, it: dict, ctx: Ctx, shape) -> tuple[float, float]:
+    """The middle of the finished element (all words there) – it grows / shrinks around this point, so it does not
+    wander while its words come in."""
+    import json
+    key = json.dumps([it, shape[1], shape[0]], sort_keys=True, default=str)
+    if key not in _anchors:
+        _k, a = _layer(fn, max(it["t0"], it["t1"] - 2.0 / ctx.fps), {**it, "adj": None}, ctx, shape)
+        ys, xs = np.flatnonzero(a[..., 0].max(axis=1) > 0.02), np.flatnonzero(a[..., 0].max(axis=0) > 0.02)
+        _anchors[key] = ((xs[0] + xs[-1]) / 2.0, (ys[0] + ys[-1]) / 2.0) if len(xs) and len(ys) else (shape[1] / 2.0, shape[0] / 2.0)
+        if len(_anchors) > 400:
+            _anchors.pop(next(iter(_anchors)))
+    return _anchors[key]
+
+
+def draw_item(fn, out: np.ndarray, t: float, it: dict, ctx: Ctx) -> None:
+    """Draw one element – with her own size / position for its row (`adj`: scale, dx and dy in % of the picture)."""
+    adj = it.get("adj")
+    if not adj:
+        fn(out, t, it, ctx)
+        return
+    import cv2
+    H, W = out.shape[:2]
+    s = float(adj.get("scale") or 1.0)
+    dx, dy = float(adj.get("dx") or 0.0) * W / 100.0, float(adj.get("dy") or 0.0) * H / 100.0
+    cx, cy = _anchor(fn, it, ctx, out.shape)
+    k, a = _layer(fn, t, it, ctx, out.shape)
+    if float(a.max()) < 0.004:
+        return
+    M = np.float32([[s, 0, cx - s * cx + dx], [0, s, cy - s * cy + dy]])
+    k = cv2.warpAffine(k, M, (W, H), flags=cv2.INTER_LINEAR)
+    a = cv2.warpAffine(a, M, (W, H), flags=cv2.INTER_LINEAR)[..., None]
+    rows = np.flatnonzero(a[..., 0].max(axis=1) > 0.003)
+    if not len(rows):
+        return
+    y0, y1 = int(rows[0]), int(rows[-1]) + 1
+    reg = out[y0:y1].astype(np.float32) * (1.0 - a[y0:y1]) + k[y0:y1]
+    out[y0:y1] = np.clip(reg, 0, 255).astype(np.uint8)
+
+
 class Renderer:
     def __init__(self, timeline: list[dict], W: int, H: int, fps: float, duration: float, faces=None, dark=None,
                  masks=None):
@@ -59,7 +117,7 @@ class Renderer:
         for c in self.cuts:
             if c["t0"] <= t < c["t1"]:
                 out = effects.topo(ctx.W, ctx.H).copy()
-                effects.cutaway(out, t, c, ctx)
+                draw_item(effects.cutaway, out, t, c, ctx)
                 for tm in self.timers:
                     effects.timer(out, t, tm, ctx)
                 return out
@@ -72,7 +130,7 @@ class Renderer:
         if act:
             comp = out.copy()
             for g in act:
-                effects.giant_behind(comp, t, g, ctx)
+                draw_item(effects.giant_behind, comp, t, g, ctx)
             m = self.masks.get(fi, ctx.W, ctx.H) if self.masks is not None else None
             if m is None:
                 self.missing_masks += 1
@@ -94,7 +152,7 @@ class Renderer:
             out = fr.copy()
         for it in self.fronts:
             if it["t0"] <= t < it["t1"]:
-                effects.FRONT[it["type"]](out, t, it, ctx)
+                draw_item(effects.FRONT[it["type"]], out, t, it, ctx)
         for tm in self.timers:
             effects.timer(out, t, tm, ctx)
         return out

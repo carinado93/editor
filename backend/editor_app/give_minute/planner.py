@@ -143,6 +143,35 @@ def own_words(r: dict, words: list[dict]) -> tuple[list[dict], list[int]]:
     return new, em
 
 
+def clean_adj(adj: dict | None) -> dict | None:
+    """Her own size / position of a row: scale 0.4–2.5, dx / dy in % of the picture (−60 … 60). None = as designed."""
+    if not adj:
+        return None
+    s = round(min(2.5, max(0.4, float(adj.get("scale") or 1.0))), 2)
+    dx = round(min(60.0, max(-60.0, float(adj.get("dx") or 0.0))), 1)
+    dy = round(min(60.0, max(-60.0, float(adj.get("dy") or 0.0))), 1)
+    return None if (s, dx, dy) == (1.0, 0.0, 0.0) else {"scale": s, "dx": dx, "dy": dy}
+
+
+def relook(plan: dict, words: list[dict], duration: float, rid: str, scale: float | None = None,
+           dx: float | None = None, dy: float | None = None, reset: bool = False) -> dict:
+    """Bigger / smaller and where it sits – for one row."""
+    r = next((r for r in plan["rows"] if r["id"] == rid), None)
+    if r is None:
+        raise UserError("This row does not exist (any more).")
+    cur = {} if reset else dict(r.get("adj") or {})
+    for k, v in (("scale", scale), ("dx", dx), ("dy", dy)):
+        if v is not None:
+            cur[k] = float(v)
+    adj = clean_adj(cur)
+    if adj:
+        r["adj"] = adj
+    else:
+        r.pop("adj", None)
+    plan["rows"] = finish(plan["rows"], words, duration, builders.find_hook(words))
+    return plan
+
+
 def retext(plan: dict, words: list[dict], duration: float, rid: str, say: str) -> dict:
     """Her own text for a row (empty or unchanged = the spoken words again). *word* = the big word."""
     r = next((r for r in plan["rows"] if r["id"] == rid), None)
@@ -206,8 +235,11 @@ def finish(rows: list[dict], words: list[dict], duration: float, hook: dict | No
             if r.get("punch"):
                 r["items"].append({"type": "punch", "t0": r["t0"], "t1": r["t1"], "params": {"zoom": r["punch"]}})
             r["text"] = builders.on_screen(r["items"])
+        adj = clean_adj(r.get("adj"))
         for it in r["items"]:
             it["row"] = r["id"]
+            if adj and it["type"] not in ("punch", "blur_push"):
+                it["adj"] = adj
             it["t1"] = round(min(max(it["t1"], it["t0"] + 0.2), duration + 0.05), 2)
     for r, problems in zip(rows, verify(rows, words, duration)):
         r["flags"] = problems
@@ -587,6 +619,7 @@ def table(rows: list[dict]) -> list[dict]:
         elif r.get("variant") and r["type"] in ("wordpop", "giant_behind"):
             label += f" · {r['variant'].replace('_', ' + ')}"
         out.append({"id": r["id"], "t0": r["t0"], "t1": r["t1"], "spoken": r["spoken"], "type": r["type"],
+                    "adj": clean_adj(r.get("adj")) or {"scale": 1.0, "dx": 0.0, "dy": 0.0}, "own_look": bool(clean_adj(r.get("adj"))),
                     "say": r.get("say") or r.get("say_default") or r["spoken"], "own_text": bool(r.get("say")),
                     "variant": r["variant"], "effect": label + (" + punch-in" if r.get("punch") else ""),
                     "text": r.get("text", ""), "why": r["why"], "status": r.get("status", "proposed"),

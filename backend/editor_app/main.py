@@ -2254,6 +2254,22 @@ def gm1_row_time(pid: str, rid: str, body: Gm1TimeBody):
     return store.view(pid)
 
 
+class Gm1LookBody(BaseModel):
+    scale: float | None = None
+    dx: float | None = None
+    dy: float | None = None
+    reset: bool = False
+
+
+@app.put("/api/projects/{pid}/gm1/row/{rid}/look")
+def gm1_row_look(pid: str, rid: str, body: Gm1LookBody):
+    """Her own size (scale) and position (dx / dy in % of the picture) for a row; reset = as designed."""
+    from .give_minute import store
+
+    store.edit_look(pid, rid, body.scale, body.dx, body.dy, body.reset)
+    return store.view(pid)
+
+
 class Gm1TextBody(BaseModel):
     text: str = ""
 

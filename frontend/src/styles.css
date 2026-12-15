@@ -2775,3 +2775,10 @@ body.demo * { scroll-behavior: smooth; }
 /* Give me 1 minute: her own text per row */
 .gm1-say { display: flex; align-items: center; gap: 8px; margin: 2px 0 6px; flex-wrap: wrap; }
 .gm1-say input { flex: 1 1 260px; min-width: 0; padding: 5px 9px; border: 1px solid var(--creme-2, #e4dccf); border-radius: 8px; font: inherit; background: #fff; }
+
+/* Give me 1 minute: her own size / position per row */
+.gm1-look { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; flex-wrap: wrap; }
+.gm1-look-gap { margin-left: 14px; }
+.gm1-pct { min-width: 48px; text-align: center; }
+.gm1-step { width: 30px; height: 30px; border: 1px solid var(--creme-2, #e4dccf); border-radius: 8px; background: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+.gm1-step:disabled { opacity: .4; cursor: default; }

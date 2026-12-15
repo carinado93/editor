@@ -260,6 +260,20 @@ def edit_text(sid: str, rid: str, text: str) -> dict:
     return st
 
 
+def edit_look(sid: str, rid: str, scale: float | None = None, dx: float | None = None, dy: float | None = None,
+              reset: bool = False) -> dict:
+    """Her own size / position for a row."""
+    def fn(st):
+        plan = _need_plan(st)
+        _fresh(sid, st)
+        planner.relook(plan, st["words"], st["video"]["info"]["duration"], rid, scale, dx, dy, reset)
+        _reset(st, plan=False)
+    st = update(sid, fn)
+    r = next((r for r in st["plan"]["rows"] if r["id"] == rid), None)
+    preview.request(sid, r["t0"] if r else None)
+    return st
+
+
 def accept_all(sid: str) -> dict:
     def fn(st):
         for r in _need_plan(st)["rows"]:
