@@ -692,3 +692,21 @@ All drawn from scratch in Carina's colours/fonts – no CapCut assets (templates
   come in) and shifted. No effect code was touched; giant words stay behind her (the layer goes in before the mask).
   Camera effects (punch, blur push) are not adjusted. She can push text out of the picture – no clamp yet.
 - Checked on stills: hook, giant word + word pop, brown card. Dragging directly on the preview is not built.
+
+## 15 Dec 2026 – Give me 1 minute: no tiny text, countdown start, single pieces, split card
+
+Her report on a 2688×1512 / 60 fps close-up: stack and word-pop text was shrunk to unreadable, "I cannot change
+anything", the split card cut "what can I say no to / what can I delegate" wrongly, and she wants the countdown start.
+- `effects.MIN_FIT = 0.62`: word pops beside her are never shrunk below it – first the room up to her cheek is used,
+  then the block goes under her face. `_rows` (cards) breaks the longest row in two instead of shrinking further.
+  `stack_tl` wraps long lines and takes her other side when the left is narrow. Fixed-position items (`xy`) keep the
+  old rule (the "never over the face" test needs it).
+- Split card: two clauses with the same beginning → beginning small on both sides, the answers big.
+- Countdown line above the plan table: start time (typed or "← now"), back to "right after the hook", off / on.
+  `plan["timer"]`, `planner.timer_start`, `PUT /gm1/timer`. Music still uses `hook_end`.
+- Single pieces: `adj_parts` per row; every element is a piece, a split card has two (left / right band of the
+  picture, `render._region`). UI: "Move or resize single pieces" under the row.
+- Errors of the panel also show in a fixed toast bottom right (she may have had an error out of sight – not
+  reproduced here; the buttons work in Chromium on the test project).
+- The still picture over the preview is clipped (not squeezed) above the control bar.
+- Not possible yet: dragging on the preview; pieces inside other cards (J, flip, stairs …) move only together.

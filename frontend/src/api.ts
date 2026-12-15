@@ -392,6 +392,8 @@ export interface Gm1Row {
   say: string; own_text: boolean;
   /** her own size / position: scale (1 = as designed), dx / dy in % of the picture */
   adj: { scale: number; dx: number; dy: number }; own_look: boolean;
+  /** the single pieces of the row (word block left / right, giant word, the two sides of a split card …) */
+  pieces: { id: string; label: string; adj: { scale: number; dx: number; dy: number }; own: boolean }[];
   status: "proposed" | "accepted" | "deleted"; alts: { type: string; variant: string; why: string; label: string }[];
 }
 /** valid: true = checked and works, false = expired / deleted / no credit (see code + problem), null = not checked (e.g. no internet). */
@@ -404,7 +406,9 @@ export interface Gm1Project {
     too_long?: boolean; other_effects?: number };
   based_on: { sig: string; cuts: number; duration: number; made: number } | null;
   combined: string[]; not_combined: string[];
-  plan: { rows: Gm1Row[]; source: string; notes: string[]; topic: string; checks: string[];
+  plan: { /** the countdown pill ("49 sec"): t0 = start (null = none), own = she set it, auto = end of the hook */
+    timer: { t0: number | null; off: boolean; own: boolean; auto: number | null };
+    rows: Gm1Row[]; source: string; notes: string[]; topic: string; checks: string[];
     /** why Claude was (not) used: code = no_key | auth | billing | network | timeout | unreadable | too_few | build | cut | … */
     llm?: { asked: boolean; ok: boolean; code: string; reason: string; attempts: number; filled: number } | null; menu: { type: string; variant: string; label: string }[] } | null;
   stills: { tile: string; frames: { t: number; file: string }[]; missing_masks: number; made: number } | null;
@@ -660,7 +664,9 @@ export const api = {
     call<Gm1Project>(`/api/projects/${sid}/gm1/approve`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ approved }) }),
   gm1RowTime: (sid: string, rid: string, body: { start?: number; end?: number; snap?: boolean }) =>
     call<Gm1Project>(`/api/projects/${sid}/gm1/row/${rid}/time`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
-  gm1RowLook: (sid: string, rid: string, body: { scale?: number; dx?: number; dy?: number; reset?: boolean }) =>
+  gm1Timer: (sid: string, body: { t0?: number; off?: boolean; reset?: boolean }) =>
+    call<Gm1Project>(`/api/projects/${sid}/gm1/timer`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+  gm1RowLook: (sid: string, rid: string, body: { scale?: number; dx?: number; dy?: number; reset?: boolean; piece?: string }) =>
     call<Gm1Project>(`/api/projects/${sid}/gm1/row/${rid}/look`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
   gm1RowText: (sid: string, rid: string, text: string) =>
     call<Gm1Project>(`/api/projects/${sid}/gm1/row/${rid}/text`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) }),

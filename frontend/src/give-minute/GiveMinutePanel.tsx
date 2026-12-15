@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type Gm1Project, type Gm1Row } from "../api";
 import { gm1Bus, useGm1Bus } from "./bus";
-import { TimeRange } from "../TimeRange";
+import { TimeRange, parseTime } from "../TimeRange";
 
 const SOUND: [string, string, string][] = [
   ["none", "No sound added", "Your original sound stays exactly as it is."],
@@ -69,6 +69,7 @@ export function GiveMinutePanel({ pid, cutKey, onClose }: { pid: string; cutKey:
           <h3 style={{ margin: 0 }}>Give me 1 minute</h3>
         </div>
         {err && <div className="banner error small">⚠ {err}</div>}
+        {err && <div className="gm1-toast" role="alert">⚠ {err} <button className="link" onClick={() => setErr(null)}>OK</button></div>}
         {st.job?.status && st.job.status !== "done" && (
           <div className="small" style={{ margin: "8px 0" }}>
             {running && <div className="vs-bar big"><span style={{ width: `${Math.round(st.job.progress * 100)}%` }} /></div>}
@@ -142,6 +143,11 @@ export function GiveMinutePanel({ pid, cutKey, onClose }: { pid: string; cutKey:
             )}
             {plan.notes.filter((n) => !n.startsWith("This plan was made by the built-in rules")).map((n, i) => <p key={i} className="small muted">ℹ {n}</p>)}
             {plan.checks.map((n, i) => <p key={i} className="small gm1-check">⚠ {n}</p>)}
+            <TimerLine t={plan.timer} now={bus.time} busy={locked} onSet={(body) => void act(async () => {
+              const v = await api.gm1Timer(sid, body);
+              if (v.plan?.timer.t0 != null) gm1Bus.seek(v.plan.timer.t0 + 0.4, false);
+              return v;
+            })} />
             <div className="gm1-table-wrap">
               <table className="gm1-table">
                 <thead><tr><th>Start – stop</th><th>You say</th><th>Effect</th><th>Text on screen</th><th>Why</th><th /></tr></thead>
@@ -293,8 +299,54 @@ export function GiveMinutePanel({ pid, cutKey, onClose }: { pid: string; cutKey:
   );
 }
 
+type Look = { scale?: number; dx?: number; dy?: number; reset?: boolean; piece?: string };
+
+/** Size − / + and the four arrows – for a whole row or one piece of it. */
+function LookLine({ label, adj, busy, reset, onLook }: { label: string; adj: { scale: number; dx: number; dy: number }; busy: boolean; reset: boolean; onLook: (b: Look) => void }) {
+  return (
+    <div className="gm1-look small">
+      <span className="gm1-look-what" title={label}>{label}</span>
+      <span className="muted">Size</span>
+      <button className="gm1-step" disabled={busy || adj.scale <= 0.4} aria-label="Smaller" title="Smaller" onClick={() => onLook({ scale: Math.round((adj.scale - 0.1) * 10) / 10 })}>−</button>
+      <b className="gm1-pct">{Math.round(adj.scale * 100)} %</b>
+      <button className="gm1-step" disabled={busy || adj.scale >= 2.5} aria-label="Bigger" title="Bigger" onClick={() => onLook({ scale: Math.round((adj.scale + 0.1) * 10) / 10 })}>+</button>
+      <span className="muted gm1-look-gap">Position</span>
+      <button className="gm1-step" disabled={busy} aria-label="Move left" title="Left" onClick={() => onLook({ dx: adj.dx - 3 })}>←</button>
+      <button className="gm1-step" disabled={busy} aria-label="Move right" title="Right" onClick={() => onLook({ dx: adj.dx + 3 })}>→</button>
+      <button className="gm1-step" disabled={busy} aria-label="Move up" title="Up" onClick={() => onLook({ dy: adj.dy - 3 })}>↑</button>
+      <button className="gm1-step" disabled={busy} aria-label="Move down" title="Down" onClick={() => onLook({ dy: adj.dy + 3 })}>↓</button>
+      {reset && <button className="link" disabled={busy} title="Size and position as designed" onClick={() => onLook({ reset: true })}>↺ as designed</button>}
+    </div>
+  );
+}
+
+/** The countdown pill bottom right ("49 sec"): when it starts, or off. */
+function TimerLine({ t, now, busy, onSet }: { t: { t0: number | null; off: boolean; own: boolean; auto: number | null }; now: number; busy: boolean;
+  onSet: (body: { t0?: number; off?: boolean; reset?: boolean }) => void }) {
+  const shown = t.t0 ?? t.auto ?? 0;
+  const [txt, setTxt] = useState(time(shown));
+  useEffect(() => { setTxt(time(shown)); }, [shown]);
+  const save = () => { const v = parseTime(txt); if (v === null) setTxt(time(shown)); else if (Math.abs(v - shown) > 0.04 || t.off) onSet({ t0: v }); };
+  return (
+    <div className="gm1-timer small">
+      <b>⏱ Countdown</b> <span className="muted">(the seconds bottom right)</span>
+      {t.off ? <span className="muted">is off.</span> : (
+        <>
+          <label htmlFor="gm1-timer-t0">starts at</label>
+          <input id="gm1-timer-t0" value={txt} disabled={busy} onChange={(e) => setTxt(e.target.value)} onBlur={save}
+            onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); e.stopPropagation(); }} />
+          <button className="link" disabled={busy} title="Start where the player is right now" onClick={() => onSet({ t0: Math.round(now * 100) / 100 })}>← now</button>
+          {t.own ? <button className="link" disabled={busy} onClick={() => onSet({ reset: true })}>↺ right after the hook</button>
+            : <span className="muted">= right after your hook sentence</span>}
+        </>
+      )}
+      <button className="link" disabled={busy} onClick={() => onSet({ off: !t.off })}>{t.off ? "Switch on" : "Switch off"}</button>
+    </div>
+  );
+}
+
 function PlanRow({ r, open, busy, menu, now, time: playhead, onPlay, onOpen, onAct, onTime, onText, onLook }: {
-  onText: (text: string) => void; onLook: (body: { scale?: number; dx?: number; dy?: number; reset?: boolean }) => void;
+  onText: (text: string) => void; onLook: (body: Look) => void;
   r: Gm1Row; open: boolean; busy: boolean; menu: { type: string; variant: string; label: string }[];
   now: boolean; time: number; onPlay?: () => void; onOpen: () => void; onAct: (action: string, type?: string, variant?: string) => void;
   onTime: (body: { start?: number; end?: number; snap?: boolean }) => void;
@@ -357,18 +409,15 @@ function PlanRow({ r, open, busy, menu, now, time: playhead, onPlay, onOpen, onA
                     ? <button className="link small" disabled={busy} title="Show exactly the words you say again" onClick={() => onText("")}>↺ my spoken words</button>
                     : <span className="small muted" title="Some effects pick their big word by their own rule (for example the last word on a brown card).">*word* = big word, where the effect has one</span>}
                 </div>
-                <div className="gm1-look small">
-                  <span className="muted">Size</span>
-                  <button className="gm1-step" disabled={busy || r.adj.scale <= 0.4} aria-label="Smaller" title="Smaller" onClick={() => onLook({ scale: Math.round((r.adj.scale - 0.1) * 10) / 10 })}>−</button>
-                  <b className="gm1-pct">{Math.round(r.adj.scale * 100)} %</b>
-                  <button className="gm1-step" disabled={busy || r.adj.scale >= 2.5} aria-label="Bigger" title="Bigger" onClick={() => onLook({ scale: Math.round((r.adj.scale + 0.1) * 10) / 10 })}>+</button>
-                  <span className="muted gm1-look-gap">Position</span>
-                  <button className="gm1-step" disabled={busy} aria-label="Move left" title="Left" onClick={() => onLook({ dx: r.adj.dx - 3 })}>←</button>
-                  <button className="gm1-step" disabled={busy} aria-label="Move right" title="Right" onClick={() => onLook({ dx: r.adj.dx + 3 })}>→</button>
-                  <button className="gm1-step" disabled={busy} aria-label="Move up" title="Up" onClick={() => onLook({ dy: r.adj.dy - 3 })}>↑</button>
-                  <button className="gm1-step" disabled={busy} aria-label="Move down" title="Down" onClick={() => onLook({ dy: r.adj.dy + 3 })}>↓</button>
-                  {r.own_look && <button className="link" disabled={busy} title="Size and position as designed" onClick={() => onLook({ reset: true })}>↺ as designed</button>}
-                </div>
+                <LookLine label="All of it" adj={r.adj} busy={busy} onLook={onLook} reset={r.own_look} />
+                {r.pieces.length > 1 && (
+                  <details className="gm1-pieces" open={r.pieces.some((x) => x.own)}>
+                    <summary className="small">Move or resize single pieces ({r.pieces.length})</summary>
+                    {r.pieces.map((x) => (
+                      <LookLine key={x.id} label={`“${x.label}”`} adj={x.adj} busy={busy} reset={x.own} onLook={(b) => onLook({ ...b, piece: x.id })} />
+                    ))}
+                  </details>
+                )}
                 <TimeRange start={r.t0} end={r.t1} now={playhead} disabled={busy} onChange={change} />
                 <span className="gm1-nudge small" title="Move the start a little earlier / later">
                   <button className="link" disabled={busy || r.t0 <= 0.001} aria-label="Start 0.1 seconds earlier" onClick={() => change(Math.max(0, r.t0 - 0.1), 0)}>−0.1 s</button>

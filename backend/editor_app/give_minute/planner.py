@@ -143,6 +143,64 @@ def own_words(r: dict, words: list[dict]) -> tuple[list[dict], list[int]]:
     return new, em
 
 
+def timer_start(plan: dict) -> float | None:
+    """When the countdown pill starts: her own time, else when the hook sentence ends. None = no countdown."""
+    t = plan.get("timer")
+    if isinstance(t, dict):
+        if t.get("off"):
+            return None
+        if t.get("t0") is not None:
+            return float(t["t0"])
+    return plan.get("hook_end")
+
+
+def set_timer(plan: dict, duration: float, t0: float | None = None, off: bool | None = None, reset: bool = False) -> dict:
+    cur = {} if reset else dict(plan.get("timer") or {})
+    if t0 is not None:
+        cur["t0"] = round(max(0.0, min(float(t0), duration - 1.0)), 2)
+        cur["off"] = False
+    if off is not None:
+        cur["off"] = bool(off)
+    plan["timer"] = cur
+    return plan
+
+
+def _pieces(k: int, it: dict) -> list[tuple[str, str, list | None]]:
+    """The pieces of one element she can size / place on their own: (id, what it shows, band of the picture)."""
+    p = it.get("params") or {}
+    if it["type"] == "cutaway" and p.get("variant") == "split":
+        def side(rows):
+            return " ".join(str(w.get("text", "")) for row in rows or [] for w in row).strip()
+        return [(f"i{k}L", side(p.get("left")), [0.0, 0.49]), (f"i{k}R", side(p.get("right")), [0.51, 1.0])]
+    return [(f"i{k}", builders.on_screen([it]), None)]
+
+
+def _split_bands(ps):
+    """Pieces + what lies between their bands (the line of the split card), so nothing of the element is lost."""
+    if len(ps) == 1:
+        return ps
+    return [ps[0], ("", "", [ps[0][2][1], ps[1][2][0]]), ps[1]]
+
+
+def _join(a: dict | None, b: dict | None) -> dict | None:
+    if not a or not b:
+        return a or b
+    return {"scale": round(a["scale"] * b["scale"], 3), "dx": a["dx"] + b["dx"], "dy": a["dy"] + b["dy"]}
+
+
+def pieces(r: dict) -> list[dict]:
+    """For the UI: the pieces of a row with her own size / place (only interesting when there are several)."""
+    own = r.get("adj_parts") or {}
+    out = []
+    for k, it in enumerate(r.get("items") or []):
+        if it["type"] in ("punch", "blur_push"):
+            continue
+        for pid, label, _reg in _pieces(k, it):
+            a = clean_adj(own.get(pid))
+            out.append({"id": pid, "label": label[:60], "adj": a or {"scale": 1.0, "dx": 0.0, "dy": 0.0}, "own": bool(a)})
+    return out
+
+
 def clean_adj(adj: dict | None) -> dict | None:
     """Her own size / position of a row: scale 0.4–2.5, dx / dy in % of the picture (−60 … 60). None = as designed."""
     if not adj:
@@ -154,17 +212,26 @@ def clean_adj(adj: dict | None) -> dict | None:
 
 
 def relook(plan: dict, words: list[dict], duration: float, rid: str, scale: float | None = None,
-           dx: float | None = None, dy: float | None = None, reset: bool = False) -> dict:
+           dx: float | None = None, dy: float | None = None, reset: bool = False, piece: str = "") -> dict:
     """Bigger / smaller and where it sits – for one row."""
     r = next((r for r in plan["rows"] if r["id"] == rid), None)
     if r is None:
         raise UserError("This row does not exist (any more).")
-    cur = {} if reset else dict(r.get("adj") or {})
+    if reset and not piece:
+        r.pop("adj_parts", None)
+    parts = dict(r.get("adj_parts") or {})
+    cur = {} if reset else dict((parts.get(piece) if piece else r.get("adj")) or {})
     for k, v in (("scale", scale), ("dx", dx), ("dy", dy)):
         if v is not None:
             cur[k] = float(v)
     adj = clean_adj(cur)
-    if adj:
+    if piece:
+        if adj:
+            parts[piece] = adj
+        else:
+            parts.pop(piece, None)
+        r["adj_parts"] = parts
+    elif adj:
         r["adj"] = adj
     else:
         r.pop("adj", None)
@@ -236,9 +303,16 @@ def finish(rows: list[dict], words: list[dict], duration: float, hook: dict | No
                 r["items"].append({"type": "punch", "t0": r["t0"], "t1": r["t1"], "params": {"zoom": r["punch"]}})
             r["text"] = builders.on_screen(r["items"])
         adj = clean_adj(r.get("adj"))
-        for it in r["items"]:
+        own = r.get("adj_parts") or {}
+        for k, it in enumerate(r["items"]):
             it["row"] = r["id"]
-            if adj and it["type"] not in ("punch", "blur_push"):
+            if it["type"] in ("punch", "blur_push"):
+                continue
+            ps = _pieces(k, it)
+            if any(own.get(pid) for pid, _l, _r in ps):       # her own size / place per piece, on top of the row's
+                it["adj"] = [{**(_join(adj, clean_adj(own.get(pid))) or {"scale": 1.0, "dx": 0.0, "dy": 0.0}),
+                              **({"region": reg} if reg else {})} for pid, _l, reg in _split_bands(ps)]
+            elif adj:
                 it["adj"] = adj
             it["t1"] = round(min(max(it["t1"], it["t0"] + 0.2), duration + 0.05), 2)
     for r, problems in zip(rows, verify(rows, words, duration)):
@@ -619,7 +693,8 @@ def table(rows: list[dict]) -> list[dict]:
         elif r.get("variant") and r["type"] in ("wordpop", "giant_behind"):
             label += f" · {r['variant'].replace('_', ' + ')}"
         out.append({"id": r["id"], "t0": r["t0"], "t1": r["t1"], "spoken": r["spoken"], "type": r["type"],
-                    "adj": clean_adj(r.get("adj")) or {"scale": 1.0, "dx": 0.0, "dy": 0.0}, "own_look": bool(clean_adj(r.get("adj"))),
+                    "adj": clean_adj(r.get("adj")) or {"scale": 1.0, "dx": 0.0, "dy": 0.0}, "own_look": bool(clean_adj(r.get("adj")) or r.get("adj_parts")),
+                    "pieces": pieces(r),
                     "say": r.get("say") or r.get("say_default") or r["spoken"], "own_text": bool(r.get("say")),
                     "variant": r["variant"], "effect": label + (" + punch-in" if r.get("punch") else ""),
                     "text": r.get("text", ""), "why": r["why"], "status": r.get("status", "proposed"),

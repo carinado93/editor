@@ -328,6 +328,16 @@ def b_cut_split(ws, t1, em, o):
         if toks[i - 1] not in STOP and i >= 3 and toks[1] in ("is", "are", "was", "feels"):
             cut = 3
             break
+    n, pos = repeated_start(ws)
+    if n and len(pos) >= 2 and pos[0] == 0 and pos[1] + n < len(ws) and pos[1] > n:
+        # "what can I say no to / what can I delegate": the same beginning small on both sides, the answer big
+        L, R = ws[:pos[1]], ws[pos[1]:]
+        left = [[{"t": round(L[0]["s"], 2), "text": text(L[:n]), "font": "ital", "size": 170, "op": 0.8}],
+                [{"t": round(L[n]["s"], 2), "text": norm_up(text(L[n:])), "font": "anton", "size": 300, "style": "smash"}]]
+        right = [[{"t": round(R[0]["s"], 2), "text": text(R[:n]), "font": "ital", "size": 200, "style": "blur"}],
+                 [{"t": round(R[n]["s"], 2), "text": norm_up(text(R[n:])), "font": "anton", "size": 520,
+                   "color": "lilac_light", "style": "smash"}]]
+        return [_item("cutaway", ws[0]["s"], t1, variant="split", left=left, right=right)]
     cut = cut if cut and cut < len(ws) - 1 else max(1, len(ws) // 2)
     L, R = ws[:cut], ws[cut:]
     left = [[_wd(L[0], font="inter", size=170)]]

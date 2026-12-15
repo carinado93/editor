@@ -1214,3 +1214,46 @@ def test_her_own_size_and_position_move_and_scale_what_a_row_draws(data):
     assert row["own_look"] and row["adj"] == {"scale": 1.0, "dx": 10.0, "dy": -10.0}
     planner.relook(p, ws, 57.2, rid, reset=True)
     assert ink(p) == (n0, x0, y0) and "adj" not in next(x for x in p["rows"] if x["id"] == rid)
+
+
+def test_the_countdown_start_is_hers_to_set(data):
+    ws = ex_words()
+    p = planner.plan(ws, 57.2, use_llm=False)
+    def t0():
+        s = planner.timer_start(p)
+        tl = [it for it in planner.timeline(p["rows"], 57.2, s) if it["type"] == "timer"]
+        return tl[0]["t0"] if tl else None
+    assert t0() == p["hook_end"]
+    planner.set_timer(p, 57.2, t0=9.5)
+    assert t0() == 9.5
+    planner.set_timer(p, 57.2, off=True)
+    assert t0() is None
+    planner.set_timer(p, 57.2, reset=True)
+    assert t0() == p["hook_end"]
+
+
+def test_single_pieces_of_a_row_move_on_their_own(data):
+    """Her wish 15 Dec: every piece can be placed by hand – also the two sides of a split card."""
+    import numpy as np
+    from editor_app.give_minute import render
+    ws = [{"w": w, "s": 5 + i * 0.3, "e": 5.25 + i * 0.3} for i, w in enumerate("what can I say no to what can I delegate".split())]
+    r = planner._row(ws, 0, len(ws) - 1, "cutaway", "split", "test")
+    rows = planner.finish([r], ws, 12.0, None)
+    it = next(i for i in rows[0]["items"] if i["type"] == "cutaway")
+    assert "SAY NO TO" in str(it["params"]["left"]) and "DELEGATE" in str(it["params"]["right"])
+    ps = planner.pieces(rows[0])
+    assert [p["id"][-1] for p in ps] == ["L", "R"] and "DELEGATE" in ps[1]["label"]
+    def halves(rows):
+        rr = render.Renderer(planner.timeline(rows, 12.0, None), 480, 270, 30.0, 12.0)
+        bg = render.Renderer([{**it, "params": {**it["params"], "left": [], "right": []}, "adj": None}], 480, 270, 30.0, 12.0)
+        f = int(8.5 * 30)
+        d = np.abs(rr.frame(np.zeros((270, 480, 3), np.uint8), f).astype(int) - bg.frame(np.zeros((270, 480, 3), np.uint8), f)).sum(axis=2) > 60
+        ys, xs = np.nonzero(d[:, :230]); ys2, xs2 = np.nonzero(d[:, 250:])
+        return ys.mean(), ys2.mean()
+    l0, r0 = halves(rows)
+    plan = {"rows": rows}
+    planner.relook(plan, ws, 12.0, rows[0]["id"], dy=-15, piece=ps[1]["id"])
+    l1, r1 = halves(plan["rows"])
+    assert abs(l1 - l0) < 2 and -50 < r1 - r0 < -30                       # only the right side went up (15 % of 270)
+    planner.relook(plan, ws, 12.0, plan["rows"][0]["id"], reset=True)
+    assert not plan["rows"][0].get("adj_parts")

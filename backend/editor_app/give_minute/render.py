@@ -44,13 +44,24 @@ def _layer(fn, t: float, it: dict, ctx: Ctx, shape) -> tuple[np.ndarray, np.ndar
 _anchors: dict[str, tuple[float, float]] = {}
 
 
-def _anchor(fn, it: dict, ctx: Ctx, shape) -> tuple[float, float]:
+def _region(a: np.ndarray, region) -> np.ndarray:
+    """Alpha of the part of a layer that lies in a vertical band of the picture (x0, x1 as shares of the width)."""
+    if not region:
+        return a
+    W = a.shape[1]
+    m = np.zeros((1, W, 1), np.float32)
+    m[:, int(round(region[0] * W)):int(round(region[1] * W))] = 1.0
+    return a * m
+
+
+def _anchor(fn, it: dict, ctx: Ctx, shape, region=None) -> tuple[float, float]:
     """The middle of the finished element (all words there) – it grows / shrinks around this point, so it does not
     wander while its words come in."""
     import json
-    key = json.dumps([it, shape[1], shape[0]], sort_keys=True, default=str)
+    key = json.dumps([{**it, "adj": None}, shape[1], shape[0], region], sort_keys=True, default=str)
     if key not in _anchors:
         _k, a = _layer(fn, max(it["t0"], it["t1"] - 2.0 / ctx.fps), {**it, "adj": None}, ctx, shape)
+        a = _region(a, region)
         ys, xs = np.flatnonzero(a[..., 0].max(axis=1) > 0.02), np.flatnonzero(a[..., 0].max(axis=0) > 0.02)
         _anchors[key] = ((xs[0] + xs[-1]) / 2.0, (ys[0] + ys[-1]) / 2.0) if len(xs) and len(ys) else (shape[1] / 2.0, shape[0] / 2.0)
         if len(_anchors) > 400:
@@ -66,21 +77,27 @@ def draw_item(fn, out: np.ndarray, t: float, it: dict, ctx: Ctx) -> None:
         return
     import cv2
     H, W = out.shape[:2]
-    s = float(adj.get("scale") or 1.0)
-    dx, dy = float(adj.get("dx") or 0.0) * W / 100.0, float(adj.get("dy") or 0.0) * H / 100.0
-    cx, cy = _anchor(fn, it, ctx, out.shape)
-    k, a = _layer(fn, t, it, ctx, out.shape)
-    if float(a.max()) < 0.004:
+    k0, a0 = _layer(fn, t, it, ctx, out.shape)
+    if float(a0.max()) < 0.004:
         return
-    M = np.float32([[s, 0, cx - s * cx + dx], [0, s, cy - s * cy + dy]])
-    k = cv2.warpAffine(k, M, (W, H), flags=cv2.INTER_LINEAR)
-    a = cv2.warpAffine(a, M, (W, H), flags=cv2.INTER_LINEAR)[..., None]
-    rows = np.flatnonzero(a[..., 0].max(axis=1) > 0.003)
-    if not len(rows):
-        return
-    y0, y1 = int(rows[0]), int(rows[-1]) + 1
-    reg = out[y0:y1].astype(np.float32) * (1.0 - a[y0:y1]) + k[y0:y1]
-    out[y0:y1] = np.clip(reg, 0, 255).astype(np.uint8)
+    # one entry = the whole element; several = its pieces (bands of the picture), each with her own size / place
+    for e in (adj if isinstance(adj, list) else [adj]):
+        region = e.get("region")
+        s = float(e.get("scale") or 1.0)
+        dx, dy = float(e.get("dx") or 0.0) * W / 100.0, float(e.get("dy") or 0.0) * H / 100.0
+        a = _region(a0, region)
+        k = k0 if not region else k0 * (a / np.maximum(a0, 1e-6))
+        if (s, dx, dy) != (1.0, 0.0, 0.0):
+            cx, cy = _anchor(fn, it, ctx, out.shape, region)
+            M = np.float32([[s, 0, cx - s * cx + dx], [0, s, cy - s * cy + dy]])
+            k = cv2.warpAffine(k, M, (W, H), flags=cv2.INTER_LINEAR)
+            a = cv2.warpAffine(a, M, (W, H), flags=cv2.INTER_LINEAR)[..., None]
+        rows = np.flatnonzero(a[..., 0].max(axis=1) > 0.003)
+        if not len(rows):
+            continue
+        y0, y1 = int(rows[0]), int(rows[-1]) + 1
+        reg = out[y0:y1].astype(np.float32) * (1.0 - a[y0:y1]) + k[y0:y1]
+        out[y0:y1] = np.clip(reg, 0, 255).astype(np.uint8)
 
 
 class Renderer:

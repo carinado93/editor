@@ -2254,11 +2254,27 @@ def gm1_row_time(pid: str, rid: str, body: Gm1TimeBody):
     return store.view(pid)
 
 
+class Gm1TimerBody(BaseModel):
+    t0: float | None = None
+    off: bool | None = None
+    reset: bool = False
+
+
+@app.put("/api/projects/{pid}/gm1/timer")
+def gm1_timer(pid: str, body: Gm1TimerBody):
+    """When the countdown pill starts (her own time), off / on, or reset = right after the hook."""
+    from .give_minute import store
+
+    store.edit_timer(pid, body.t0, body.off, body.reset)
+    return store.view(pid)
+
+
 class Gm1LookBody(BaseModel):
     scale: float | None = None
     dx: float | None = None
     dy: float | None = None
     reset: bool = False
+    piece: str = ""
 
 
 @app.put("/api/projects/{pid}/gm1/row/{rid}/look")
@@ -2266,7 +2282,7 @@ def gm1_row_look(pid: str, rid: str, body: Gm1LookBody):
     """Her own size (scale) and position (dx / dy in % of the picture) for a row; reset = as designed."""
     from .give_minute import store
 
-    store.edit_look(pid, rid, body.scale, body.dx, body.dy, body.reset)
+    store.edit_look(pid, rid, body.scale, body.dx, body.dy, body.reset, body.piece)
     return store.view(pid)
 
 

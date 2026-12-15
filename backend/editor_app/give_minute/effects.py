@@ -129,7 +129,7 @@ def _rows(ctx: Ctx, rows: list[list[dict]], maxw: float, gap: float = 1.3, **def
     fit = 1.0
     out: list = []
     bw = y = 0.0
-    for _ in range(20):
+    for _ in range(60):
         out = []
         y = 0.0
         bw = 0.0
@@ -153,6 +153,19 @@ def _rows(ctx: Ctx, rows: list[list[dict]], maxw: float, gap: float = 1.3, **def
             y -= top
         if bw <= maxw:
             break
+        if fit * 0.93 < MIN_FIT:                 # never tiny: break the longest row in two instead
+            i = max(range(len(rows)), key=lambda j: sum(len(w["text"]) for w in rows[j]))
+            r = rows[i]
+            if len(r) > 1:
+                rows[i:i + 1] = [r[:(len(r) + 1) // 2], r[(len(r) + 1) // 2:]]
+            else:
+                parts = str(r[0]["text"]).split()
+                if len(parts) < 2:
+                    break
+                h = (len(parts) + 1) // 2
+                rows[i:i + 1] = [[{**r[0], "text": " ".join(parts[:h])}], [{**r[0], "text": " ".join(parts[h:])}]]
+            fit = 1.0
+            continue
         fit *= 0.93
     return out, bw, y
 
@@ -167,6 +180,9 @@ def strike(fr, t, ta, x0, y0, x1, y1, color, width, dur=0.2):
 
 
 # ---------------------------------------------------------------- 1 word pops
+
+MIN_FIT = 0.62       # text is never shrunk below this share of its designed size
+
 
 def _wordpop_place(ctx: Ctx, it: dict):
     key = ("wp", id(it))
@@ -183,14 +199,15 @@ def _wordpop_place(ctx: Ctx, it: dict):
     cxs = [p.get("cx", 2330)] + ([] if "cx" in p else [1920, 2650, 1500])
     fit = 1.0
     res = None
-    for step in range(18):
+    tight = False            # True: the side next to her is narrow (close-up) → use the room up to her cheek
+    for step in range(40):
         cx = ctx.x(cxs[min(step, len(cxs) - 1)] if anc == "low" else 0)
         if anc == "left":
             x0 = 60 * k
-            maxw = fx - gap - x0
+            maxw = (core[0] - 50 * k if tight else fx - gap) - x0
             al = "right"
         elif anc == "right":
-            x0 = fx + fw + gap
+            x0 = core[2] + 50 * k if tight else fx + fw + gap
             maxw = W - 130 * k - x0
             al = "left"
         elif anc == "low":
@@ -235,6 +252,15 @@ def _wordpop_place(ctx: Ctx, it: dict):
             break
         if anc == "low" and step < len(cxs) - 1:
             continue          # first try the other centres, then shrink
+        if anc != "xy" and fit * 0.92 < MIN_FIT:   # never tiny (her report 15 Dec): rather closer to her, then as it is
+            if anc in ("left", "right") and not tight:
+                tight, fit = True, 1.0
+                continue
+            if anc in ("left", "right"):         # no room beside her at all: under her face, in the middle
+                anc, fit = "low", 1.0
+                cxs = [fx / ctx.W * 3840 + fw / ctx.W * 1920]
+                continue
+            break
         fit *= 0.92
     ctx.cache[key] = res
     return res
@@ -429,20 +455,39 @@ def stack_tl(fr, t, it, ctx: Ctx):
     x1 = max(ctx.cache[key], 500 * k)
     left = 130 * k
     y = ctx.y(p.get("y", 380))
-    for ln in p.get("lines", []):
+    core = face_core(ctx, it["t0"] + 0.3)
+    right_side = (ctx.W - 130 * k) - (core[2] + 60 * k) > (x1 - left) * 1.3      # close-up on the left: use her other side
+    if right_side:
+        left, x1 = core[2] + 60 * k, ctx.W - 130 * k
+    room = x1 - left
+    lines = []
+    for ln in p.get("lines", []):                # a line that is too long is wrapped, never shrunk to tiny
         parts = [_w(q, size=120) for q in ln.get("parts", [])]
         if not parts:
             continue
+        cur, cw = [], 0.0
+        for q in parts:
+            s = ctx.s(q["size"])
+            w = wlen(q["text"], q["font"], s) + (s * SP if cur else 0)
+            if cur and cw + w > room:
+                lines.append({"t": ln.get("t", it["t0"]), "parts": cur})
+                cur, cw = [], 0.0
+                w = wlen(q["text"], q["font"], s)
+            cur.append(q)
+            cw += w
+        lines.append({"t": ln.get("t", it["t0"]), "parts": cur})
+    for ln in lines:
+        parts = ln["parts"]
         szs = [ctx.s(q["size"]) for q in parts]
         lw = sum(wlen(q["text"], q["font"], s) for q, s in zip(parts, szs)) + sum(s * SP for s in szs[1:])
-        if lw > x1 - left:                       # too long: shrink the line
-            f = (x1 - left) / lw
+        if lw > room:                            # one very long word: shrink this line, but not below the floor
+            f = max(MIN_FIT, room / lw)
             szs = [max(6, int(s * f)) for s in szs]
             lw = sum(wlen(q["text"], q["font"], s) for q, s in zip(parts, szs)) + sum(s * SP for s in szs[1:])
         ta = ln.get("t", it["t0"])
         if t >= ta:
             u = 1.0 if ta <= 0 else ease((t - ta) / 0.22)
-            cx = max(left, x1 - lw) - (1 - u) * 80 * k
+            cx = (left if right_side else max(left, x1 - lw)) - (1 - u) * 80 * k
             asc = max(szs)
             for q, s in zip(parts, szs):
                 b = int(round((1 - u) * 12 * k / 2)) * 2

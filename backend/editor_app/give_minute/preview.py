@@ -253,7 +253,7 @@ def _context(sid: str, st: dict | None = None):
     if cur["sig"] != st["based_on"]["sig"]:
         return None
     info = st["video"]["info"]
-    tl = planner.timeline(plan["rows"], info["duration"], plan.get("hook_end"))
+    tl = planner.timeline(plan["rows"], info["duration"], planner.timer_start(plan))
     base = base_sig(cur["cut_sig"], info)
     return st, info, tl, base, keys(tl, base, info["duration"], info["fps"])
 

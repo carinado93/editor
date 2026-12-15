@@ -114,7 +114,9 @@ def view(sid: str) -> dict:
             r["spoken_t1"] = round(ws[-1]["e"], 2) if ws else r["t1"]
         out["plan"] = {"rows": rows, "source": plan["source"], "notes": plan.get("notes", []),
                        "topic": plan.get("topic", ""), "llm": plan.get("llm"), "checks": planner.check(plan["rows"], dur, [h for h in planner.history() if h.get("sid") != sid]),
-                       "menu": menu()}
+                       "menu": menu(),
+                       "timer": {"t0": planner.timer_start(plan), "off": bool((plan.get("timer") or {}).get("off")),
+                                 "own": (plan.get("timer") or {}).get("t0") is not None, "auto": plan.get("hook_end")}}
     else:
         out["plan"] = None
     out["preview"] = None if out["stale"] else preview.status(sid, st)
@@ -261,16 +263,28 @@ def edit_text(sid: str, rid: str, text: str) -> dict:
 
 
 def edit_look(sid: str, rid: str, scale: float | None = None, dx: float | None = None, dy: float | None = None,
-              reset: bool = False) -> dict:
+              reset: bool = False, piece: str = "") -> dict:
     """Her own size / position for a row."""
     def fn(st):
         plan = _need_plan(st)
         _fresh(sid, st)
-        planner.relook(plan, st["words"], st["video"]["info"]["duration"], rid, scale, dx, dy, reset)
+        planner.relook(plan, st["words"], st["video"]["info"]["duration"], rid, scale, dx, dy, reset, piece)
         _reset(st, plan=False)
     st = update(sid, fn)
     r = next((r for r in st["plan"]["rows"] if r["id"] == rid), None)
     preview.request(sid, r["t0"] if r else None)
+    return st
+
+
+def edit_timer(sid: str, t0: float | None = None, off: bool | None = None, reset: bool = False) -> dict:
+    """When the countdown (the seconds bottom right) starts, or switch it off."""
+    def fn(st):
+        plan = _need_plan(st)
+        _fresh(sid, st)
+        planner.set_timer(plan, st["video"]["info"]["duration"], t0, off, reset)
+        _reset(st, plan=False)
+    st = update(sid, fn)
+    preview.request(sid, planner.timer_start(st["plan"]))
     return st
 
 
@@ -464,7 +478,7 @@ def _renderer(sid: str, st: dict, width: int | None = None):
         else _analysis(sid, st, 0.0, 0.2)
     faces, dark = analysis.load(data, inf["width"], inf["height"])
     plan = st["plan"]
-    tl = planner.timeline(plan["rows"], info["duration"], plan.get("hook_end"))
+    tl = planner.timeline(plan["rows"], info["duration"], planner.timer_start(plan))
     ms = masks.MaskStore(pdir(sid) / "masks", video, info)
     return video, inf, tl, ms, render.Renderer(tl, inf["width"], inf["height"], info["fps"], info["duration"], faces, dark, ms)
 
