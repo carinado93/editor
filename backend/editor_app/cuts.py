@@ -12,6 +12,7 @@ Erkennt:
 """
 from __future__ import annotations
 
+import bisect
 import re
 import unicodedata
 from dataclasses import asdict, dataclass
@@ -38,11 +39,24 @@ TEMPO = {
     "original": (1e9, 1e9),
 }
 
+MIN_TIME_CUT = 0.02  # kürzeste Zeitspanne, die man von Hand herausschneiden kann (Sekunden)
+
 # Wörter, die man absichtlich doppelt sagt ("sehr sehr") → nur Vorschlag
 INTENSIFIERS = {"very", "really", "so", "sehr", "ganz", "viel", "much", "many", "ja", "nein", "no", "yes", "bye", "tschüss"}
 
 # Wörter, mit denen man sich selbst korrigiert ("beim dritten, nein, beim zweiten")
 CORRECTION_WORDS = {"nein", "nee", "egal", "sorry", "quatsch", "falsch", "no", "wait", "nope"}
+
+# Ganze, häufige Wörter: "we went", "so some", "be because", "wie wieder" sind KEINE abgebrochenen Wörter
+COMMON_SHORT_WORDS = {
+    "a", "an", "as", "at", "be", "by", "do", "go", "he", "her", "his", "if", "in", "is", "it", "me", "my", "no", "of",
+    "on", "or", "so", "the", "to", "up", "us", "we", "you", "all", "and", "any", "are", "but", "can", "for", "had",
+    "has", "how", "not", "one", "our", "out", "she", "that", "them", "then", "they", "this", "was", "who", "why",
+    "with", "what", "when", "your", "some", "here", "there", "ever", "every", "ab", "all", "als", "am", "an", "auf",
+    "aus", "bei", "da", "das", "dem", "den", "der", "die", "du", "ein", "er", "es", "ich", "ihr", "im", "ja", "man",
+    "mit", "nach", "nun", "ob", "sie", "um", "und", "uns", "vor", "war", "was", "wo", "wie", "wir", "zu", "zum",
+    "zur", "aber", "auch", "dann", "denn", "doch", "eine", "mehr", "sein", "sich", "viel", "weil", "wenn", "über",
+}
 
 ALL_FILLERS = {f for lang in DEFAULT_FILLERS.values() for f, on in lang.items() if on and " " not in f}
 
@@ -118,6 +132,44 @@ def _overlap(tokens: list[str], i: int, j: int) -> float:
     return same / len(a)
 
 
+def _part_of_longer_repeat(tokens: list[str], p: int, q: int) -> bool:
+    """Der Treffer p→q ist nur die Mitte einer längeren Wiederholung, die schon früher beginnt
+    ("lately you've been | crying in the car" zweimal: "crying in the car" → "crying in the car" ist kein eigener
+    Neuanfang, sonst würde der zweite, gute Durchgang angeschnitten). Mehrere Anläufe direkt hintereinander
+    ("so make sure to, so make sure to, …") überlappen sich dagegen selbst und zählen weiter."""
+    d = 0
+    while p - d - 1 >= 0 and q - d - 1 > p and tokens[p - d - 1] and tokens[p - d - 1] == tokens[q - d - 1]:
+        d += 1
+    return d > 0 and q - d > p
+
+
+def _moved_on(words: list[dict], tokens: list[str], i: int, j: int) -> bool:
+    """Zwischen dem "ersten Versuch" und der Wiederholung ist ein Satz zu Ende gegangen UND ein neuer Satz hat mit
+    anderen Wörtern begonnen ("… isn't proof that you have failed. It's proof that you have been …").
+    Das ist kein Neuanfang, sondern Absicht (gleiche Wörter im nächsten Satz)."""
+    ends = [m for m in range(i, j - 1) if ends_sentence(words[m]["w"])]
+    if not ends:
+        return False
+    extra = [t for t in tokens[ends[-1] + 1:j] if t and t not in ALL_FILLERS and t not in CORRECTION_WORDS]
+    return bool(extra) and extra[0] != tokens[j]
+
+
+def _has_correction(words: list[dict], tokens: list[str], i: int, j: int) -> bool:
+    """Ein Korrekturwort, das für sich steht ("beim dritten, nein, beim zweiten"). "no" mitten im Satz
+    ("what can I say no to?") ist keine Selbstkorrektur."""
+    for m in range(i, j):
+        if tokens[m] in CORRECTION_WORDS and _starts_clause(words, m) and (
+                ends_clause(words[m]["w"]) or m + 1 >= len(words) or words[m + 1]["s"] - words[m]["e"] >= 0.25):
+            return True
+    return False
+
+
+def _start_share(tokens: list[str], i: int, j: int, k: int) -> float:
+    """Anteil des ersten Versuchs, der am Anfang Wort für Wort wiederholt wird (0..1)."""
+    a = [t for t in tokens[i:j] if t and t not in ALL_FILLERS]
+    return k / len(a) if a else 1.0
+
+
 def detect_chains(words: list[dict], tokens: list[str], max_gap: float) -> list[tuple[int, int]]:
     """Mehrere Anläufe mit demselben Satzanfang hintereinander ("Mein Lehrgang war … Mein Lehrgang war … Mein
     Lehrgang war …"): alles vom ersten bis zum letzten Anlauf wird geschnitten, nur der letzte bleibt."""
@@ -130,7 +182,9 @@ def detect_chains(words: list[dict], tokens: list[str], max_gap: float) -> list[
     links: dict[int, int] = {}
     for pos in starts.values():
         for p, q in zip(pos, pos[1:]):
-            if _speech_between(words, p, q) <= 2 * max_gap and _overlap(tokens, p, q) >= 0.7:
+            if _speech_between(words, p, q) <= 2 * max_gap and _overlap(tokens, p, q) >= 0.7 \
+                    and not _moved_on(words, tokens, p, q) \
+                    and not (p > 0 and not ends_clause(words[p - 1]["w"]) and _part_of_longer_repeat(tokens, p, q)):
                 links[p] = q
     out = []
     used: set[int] = set()
@@ -170,8 +224,19 @@ def detect_retakes(words: list[dict], tokens: list[str], max_gap: float) -> list
             after_filler = j > 0 and tokens[j - 1] in ALL_FILLERS
             if k == 2 and not (_starts_clause(words, i) and _starts_clause(words, j)) and not after_filler:
                 continue  # zwei gleiche Wörter mitten im Satz ("in the … in the") sind meist kein Retake
+            if _moved_on(words, tokens, i, j):
+                continue  # Satz war fertig und ein neuer hat begonnen: gleiche Wörter im nächsten Satz sind Absicht
             # Kurze Übereinstimmung, aber der Rest ist ganz anders: eher eine Aufzählung → nur Vorschlag
-            sure = k > 2 or _overlap(tokens, i, j) >= 0.7 or any(t in CORRECTION_WORDS for t in tokens[i:j])
+            corrected = _has_correction(words, tokens, i, j)
+            sure = k > 2 or _overlap(tokens, i, j) >= 0.7 or corrected
+            if ends_sentence(words[j - 1]["w"]) and not corrected and k < j - i:
+                # Der "erste Versuch" ist ein fertiger Satz und der nächste fängt nur gleich an
+                # ("What can I say no to? What can I hand over?"): Aufzählung, kein Versprecher.
+                share = _start_share(tokens, i, j, k)
+                if share <= 0.5:
+                    continue
+                if share < 0.7:
+                    sure = False
             if best is None or k > best[2]:
                 best = (i, j, k, sure)
         if best:
@@ -186,7 +251,10 @@ def detect_retakes(words: list[dict], tokens: list[str], max_gap: float) -> list
         for a in accepted:
             a_cut, a_keep = (a[0], a[1]), (a[1], a[1] + a[2])
             # Mehrere Anläufe hintereinander: ein *späterer* Neuanfang darf den vorherigen Gewinner ersetzen
-            if cut[0] < a_keep[1] and a_keep[0] < cut[1] and not (j > a[1] and cut[0] >= a[1]):
+            # – aber nur vom Anfang dieses Durchgangs an; mitten in den behaltenen (letzten) Durchgang hinein
+            # schneidet kein anderer Retake ("… isn't [proof that you have failed.] It's proof that …").
+            later_attempt = j > a[1] and (cut[0] == a[1] or (cut[0] > a[1] and a[2] < a[1] - a[0]))
+            if cut[0] < a_keep[1] and a_keep[0] < cut[1] and not later_attempt:
                 clash = True
             # Was dieser Neuanfang behalten will, darf ein anderer Retake nicht schon geschnitten haben
             if keep[0] < a_cut[1] and a_cut[0] < keep[1]:
@@ -258,7 +326,8 @@ def detect(transcript: dict, settings: dict, gaze_events: list[dict] | None = No
             continue
         if t == nxt and words[i + 1]["s"] - words[i]["e"] < 1.0:
             add("doppelt", i, i + 1, t not in INTENSIFIERS, words[i]["w"])
-        elif (words[i]["w"].rstrip().endswith("-") or (len(t) >= 2 and nxt.startswith(t) and len(nxt) > len(t) + 1)) \
+        elif (words[i]["w"].rstrip().endswith("-") or (len(t) >= 2 and nxt.startswith(t) and len(nxt) > len(t) + 1
+                                                        and t not in COMMON_SHORT_WORDS)) \
                 and words[i]["e"] - words[i]["s"] < 0.6:
             add("fragment", i, i + 1, True, words[i]["w"])
 
@@ -309,11 +378,35 @@ def word_cut_flags(n: int, detections: list[dict], manual: dict) -> list[str | N
     return flags
 
 
+SHORT_WORD = 0.20   # so kurze Wörter ("and", "I", "a") haben oft ungenaue Zeiten …
+SHORT_AIR = 0.12    # … und bekommen deshalb neben einem Schnitt mindestens so viel Luft
+WORD_CORE = 0.35    # die ersten/letzten 0,35 s eines Worts werden nie als Stille gekürzt (gedehnte Wort-Zeiten)
+QUIET_AIR = 0.08    # so viel Stille bleibt am Rand jeder gekürzten Stelle mindestens (Anlaut/Ausklang)
+MAX_NOISE = 0.70    # längere "Laute" zwischen Wörtern sind eher leise Wörter, die im Transkript fehlen → bleiben
+
+
+def _quiet_between(quiet: list[list[float]], lo: float, hi: float, longer_than: float) -> list[tuple[float, float]]:
+    """Stille Stellen (aus dem Ton) innerhalb [lo, hi], die länger als `longer_than` sind."""
+    out = []
+    k = bisect.bisect_left(quiet, [lo, lo]) - 1
+    for qs, qe in quiet[max(0, k):]:
+        if qs >= hi:
+            break
+        s0, e0 = max(qs, lo), min(qe, hi)
+        if e0 - s0 > longer_than:
+            out.append((s0, e0))
+    return out
+
+
 def timeline(words: list[dict], flags: list[str | None], duration: float, tempo: str = "normal",
-             pause_keep: list[int] | None = None, noises: list[dict] | None = None) -> dict:
+             pause_keep: list[int] | None = None, noises: list[dict] | None = None,
+             silences: dict | None = None) -> dict:
     """Berechnet, welche Zeitbereiche des Videos bleiben. Gibt {keep:[[s,e],…], pauses:[…], new_duration} zurück.
 
     Zwischen zwei behaltenen Wörtern bleibt höchstens die Pause des gewählten Tempos.
+    Mit `silences` (Stille-Karte aus dem Ton, siehe silence.py) wird nur gekürzt, wo wirklich niemand spricht:
+    ein leises Wort, das nicht im Transkript steht, bleibt – und ein Wort mit ungenauen Zeiten wird nicht angeschnitten.
+    Ein Schnitt reicht nie in ein behaltenes Wort hinein.
     """
     max_pause, target = TEMPO.get(tempo, TEMPO["normal"])
     pause_keep = set(pause_keep or [])
@@ -324,6 +417,26 @@ def timeline(words: list[dict], flags: list[str | None], duration: float, tempo:
         if whole and not any(flags):  # ganz ohne Sprechen (z. B. nur Bilder/B-Roll): alles bleibt
             return {"keep": [[0.0, round(duration, 3)]], "pauses": [], "new_duration": round(duration, 2)}
         return {"keep": [], "pauses": [], "new_duration": 0.0}
+    quiet = sorted(silences["quiet"]) if silences and silences.get("quiet") is not None else None
+
+    def short(w: dict) -> bool:
+        return w["e"] - w["s"] < SHORT_WORD
+
+    def silent_runs(a: int, b: int) -> list[tuple[float, float]]:
+        """Echte Stille zwischen den Nachbarwörtern a und b (darf in ein gedehntes Wort reichen, nie in dessen Kern)."""
+        wa, wb = words[a], words[b]
+        lo = max(min(wa["e"], wa["s"] + WORD_CORE), cur_start if segs else 0.0)   # nie zweimal dieselbe Stille
+        hi = max(wb["s"], wb["e"] - WORD_CORE)
+        runs = _quiet_between(quiet or [], lo, hi, max_pause)
+        # Die Stille läuft durch das (gedehnte) Wort b hindurch weiter: erst beim nächsten Wortpaar kürzen,
+        # sonst bliebe an der Wortgrenze doppelt Luft stehen
+        if runs and runs[-1][1] >= hi - 1e-6 and wb["e"] - wb["s"] > WORD_CORE and b + 1 < len(words) \
+                and flags[b + 1] is None:
+            k = bisect.bisect_right(quiet, [hi, float("inf")]) - 1
+            if k >= 0 and quiet[k][0] < hi < quiet[k][1]:
+                runs = runs[:-1]
+        return runs
+
     segs: list[list[float]] = []
     pauses = []
     cur_start = 0.0 if whole and kept[0] == 0 else max(0.0, words[kept[0]]["s"] - lead)
@@ -332,8 +445,28 @@ def timeline(words: list[dict], flags: list[str | None], duration: float, tempo:
         wa, wb = words[a], words[b]
         gap = wb["s"] - wa["e"]
         removed_between = b != a + 1
-        loud = [n for n in noise_list if wa["e"] <= n["start"] and n["end"] <= wb["s"]]
+        loud = [n for n in noise_list if wa["e"] <= n["start"] and n["end"] <= wb["s"]
+                and (quiet is None or n["end"] - n["start"] <= MAX_NOISE)]
         has_noise = bool(loud) and a not in pause_keep
+        if quiet is not None and not removed_between and not has_noise:
+            # Der Ton entscheidet: nur wirklich stille Stellen kürzen, alles Hörbare dazwischen bleibt
+            runs = [] if a in pause_keep else silent_runs(a, b)
+            if not runs:
+                continue
+            pauses.append({"after": a, "start": round(runs[0][0], 3), "end": round(runs[-1][1], 3),
+                           "length": round(sum(e - s for s, e in runs), 2), "kept": False, "noise": False})
+            for n_run, (qs, qe) in enumerate(runs):
+                half = min(target / 2, (qe - qs) / 2)
+                if qe - qs > 1.5 and not ends_clause(wa["w"]):
+                    half = min(half, QUIET_AIR)  # lange Denkpause mitten im Satz: fast ganz zu
+                after, before = half, half
+                if n_run == 0 and short(wa):
+                    after = max(after, min(SHORT_AIR, (qe - qs) / 2))
+                if n_run == len(runs) - 1 and short(wb):
+                    before = max(before, min(SHORT_AIR, (qe - qs) / 2))
+                segs.append([cur_start, qs + after])
+                cur_start = qe - before
+            continue
         if not removed_between and not has_noise and (gap <= max_pause or a in pause_keep):
             continue
         if not removed_between:
@@ -343,22 +476,34 @@ def timeline(words: list[dict], flags: list[str | None], duration: float, tempo:
         if not removed_between and gap > 1.5 and not ends_clause(wa["w"]):
             half = min(half, 0.05)  # lange Denkpause mitten im Satz ("Ich … bin Carina"): fast ganz zu
         after, before = half, half
+        # Kurze Wörter ("and") haben oft ungenaue Zeiten: neben einem Schnitt mehr Luft lassen
+        if short(wa):
+            after = max(after, min(SHORT_AIR, max(gap, 0) / 2))
+        if short(wb):
+            before = max(before, min(SHORT_AIR, max(gap, 0) / 2))
         if removed_between:
             # Die Luft darf nicht in ein geschnittenes Nachbarwort hineinreichen (sonst bleibt "I m…" hörbar)
-            after = min(half, max(0.02, words[a + 1]["s"] - wa["e"] - 0.02))
-            before = min(half, max(0.02, wb["s"] - words[b - 1]["e"] - 0.02))
+            after = min(after, max(0.02, words[a + 1]["s"] - wa["e"] - (0.0 if short(wa) else 0.02)))
+            before = min(before, max(0.02, wb["s"] - words[b - 1]["e"] - (0.0 if short(wb) else 0.02)))
         if has_noise:
             # Laute wie "meah" ganz herausschneiden
             after = min(after, max(0.02, loud[0]["start"] - wa["e"] - 0.03))
             before = min(before, max(0.02, wb["s"] - loud[-1]["end"] - 0.03))
+        # Ein Schnitt beginnt nie vor dem Ende eines behaltenen Worts und endet nie nach dem Anfang des nächsten
+        after, before = max(after, 0.0), max(before, 0.0)
         segs.append([cur_start, wa["e"] + after])
-        cur_start = wb["s"] - before
+        cur_start = max(wb["s"] - before, wa["e"] + after) if gap >= 0 else wb["s"]
     # Pausen, die behalten werden sollen, trotzdem anzeigen
     for a in sorted(pause_keep):
         if a in kept and a + 1 < len(words) and flags[a + 1] is None:
             gap = words[a + 1]["s"] - words[a]["e"]
             loud = any(n["after"] == a for n in noise_list)
-            if gap > max_pause or loud:
+            if quiet is not None and not loud:
+                runs = silent_runs(a, a + 1)
+                if runs:
+                    pauses.append({"after": a, "start": round(runs[0][0], 3), "end": round(runs[-1][1], 3),
+                                   "length": round(sum(e - s for s, e in runs), 2), "kept": True, "noise": False})
+            elif gap > max_pause or loud:
                 pauses.append({"after": a, "start": round(words[a]["e"], 3), "end": round(words[a + 1]["s"], 3),
                                "length": round(gap, 2), "kept": True, "noise": loud})
     end = duration if whole and kept[-1] == len(words) - 1 else min(duration, words[kept[-1]]["e"] + lead)
@@ -393,14 +538,18 @@ def evaluate(transcript: dict, cutlist: dict) -> dict:
         return {"flags": [None] * len(words), "keep": [[0.0, dur]], "pauses": [], "new_duration": dur,
                 "old_duration": dur}
     flags = word_cut_flags(len(words), cutlist["detections"], cutlist["manual"])
-    time_cuts = [r for r in cutlist.get("time_cuts", []) if r[1] - r[0] > 0.05]
-    for k, w in enumerate(words):  # Wörter in selbst gewählten Zeitbereichen sind auch geschnitten
-        mid = (w["s"] + w["e"]) / 2
-        if flags[k] is None and any(a <= mid <= b for a, b in time_cuts):
+    time_cuts = [r for r in cutlist.get("time_cuts", []) if r[1] - r[0] >= MIN_TIME_CUT]
+    # Selbst gewählte Zeitbereiche werden GENAU so herausgenommen, wie sie gesetzt sind (auf die Millisekunde):
+    # nicht mehr und nicht weniger. Für den Zeitplan zählen die Wörter darin deshalb wie behaltene Wörter, der Bereich
+    # wird danach abgezogen. Für Anzeige/Untertitel gilt ein Wort als geschnitten, wenn seine Mitte im Bereich liegt.
+    tl_flags = list(flags)
+    for k, w in enumerate(words):
+        if flags[k] is None and any(a <= (w["s"] + w["e"]) / 2 <= b for a, b in time_cuts):
             flags[k] = "zeit"
-    tl = timeline(words, flags, transcript.get("duration", words[-1]["e"] if words else 0),
+    tl = timeline(words, tl_flags, transcript.get("duration", words[-1]["e"] if words else 0),
                   cutlist["settings"].get("tempo", "normal"), cutlist.get("pause_keep"),
-                  cutlist.get("noises") if cutlist["settings"].get("noises", True) else None)
+                  cutlist.get("noises") if cutlist["settings"].get("noises", True) else None,
+                  cutlist.get("silences"))
     if time_cuts:  # auch Stellen ohne Sprechen (z. B. Anfang/Ende eines Clips) herausnehmen
         keep = []
         for s0, e0 in tl["keep"]:

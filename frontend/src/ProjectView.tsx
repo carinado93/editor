@@ -3,6 +3,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { YoutubePackage } from "./YoutubePackage";
 import { ReelPackage } from "./ReelPackage";
 import { EffectsPanel } from "./EffectsPanel";
+import { CutTimeline } from "./CutTimeline";
 import { api, formatSize, formatTime, type CutType, type CutView, type Detection, type Project, type Transcript, type Word } from "./api";
 
 interface FlatWord extends Word {
@@ -518,17 +519,29 @@ export function ProjectView({ id }: { id: string }) {
     const keepL = cuts?.evaluation.keep ?? [];
     const flags = cuts?.evaluation.flags ?? [];
     const duration = project.info?.duration ?? 0;
-    if (!keepL.length || !duration) return [] as { a: number; b: number; why: string }[];
+    if (!keepL.length || !duration) return [] as { a: number; b: number; why: string; range?: boolean }[];
     const gaps: [number, number][] = [];
     let t = 0;
     for (const [a, b] of keepL) { if (a - t > 0.05) gaps.push([t, a]); t = b; }
     if (duration - t > 0.05) gaps.push([t, duration]);
-    return gaps.map(([a, b]) => {
-      const fl = words.filter((w) => (w.s + w.e) / 2 >= a && (w.s + w.e) / 2 <= b).map((w) => flags[w.i]).filter(Boolean) as string[];
-      const why = fl.includes("blick") ? "gaze" : fl.some((f) => ["retake", "doppelt", "fragment", "signal"].includes(f)) ? "slip"
-        : fl.includes("fuellwort") ? "filler" : fl.includes("manuell") ? "manual" : "pause";
-      return { a, b, why };
-    });
+    // parts she cut out by time are "by you" (range), the rest of each gap keeps its automatic reason
+    const mine = cuts?.cutlist.time_cuts ?? [];
+    const out: { a: number; b: number; why: string; range?: boolean }[] = [];
+    for (const [g0, g1] of gaps) {
+      let parts: [number, number][] = [[g0, g1]];
+      for (const [m0, m1] of mine) {
+        if (m1 <= g0 || m0 >= g1) continue;
+        out.push({ a: Math.max(g0, m0), b: Math.min(g1, m1), why: "manual", range: true });
+        parts = parts.flatMap(([a, b]) => [[a, Math.min(b, m0)], [Math.max(a, m1), b]] as [number, number][]).filter(([a, b]) => b - a > 0.03);
+      }
+      for (const [a, b] of parts) {
+        const fl = words.filter((w) => (w.s + w.e) / 2 >= a && (w.s + w.e) / 2 <= b).map((w) => flags[w.i]).filter(Boolean) as string[];
+        const why = fl.includes("blick") ? "gaze" : fl.some((f) => ["retake", "doppelt", "fragment", "signal"].includes(f)) ? "slip"
+          : fl.includes("fuellwort") ? "filler" : fl.includes("manuell") ? "manual" : "pause";
+        out.push({ a, b, why });
+      }
+    }
+    return out;
   })();
   const removedSum = (k: string) => removed.filter((r) => r.why === k).reduce((x, r) => x + (r.b - r.a), 0);
   const duration = project.info?.duration ?? 0;
@@ -625,22 +638,23 @@ export function ProjectView({ id }: { id: string }) {
                 <input type="checkbox" checked={preview} onChange={(e) => setPreview(e.target.checked)} /> Play preview with cuts
                 <span className="muted"> · {preview ? `${formatTime(newTime)} / ${formatTime(newDur)}` : `${formatTime(time)} / ${formatTime(duration)}`}</span>
               </label>
-              <div
-                className="timeline"
-                title="Grey = gets cut. Click jumps there."
-                onClick={(e) => {
-                  const rect = e.currentTarget.getBoundingClientRect();
-                  seek(((e.clientX - rect.left) / rect.width) * duration, false);
-                }}
-              >
-                {keep.map(([a, b], k) => (
-                  <span key={k} className="keep" style={{ left: `${(a / duration) * 100}%`, width: `${((b - a) / duration) * 100}%` }} />
-                ))}
-                <span className="playhead" style={{ left: `${(time / duration) * 100}%` }} />
-                {removed.map((r, k) => (
-                  <span key={`r${k}`} className={`rm rm-${r.why}`} style={{ left: `${(r.a / duration) * 100}%`, width: `max(2px, ${((r.b - r.a) / duration) * 100}%)` }} />
-                ))}
-              </div>
+              <CutTimeline cuts={cuts!} duration={duration} time={time} fps={project.info?.fps ?? 25} keep={keep}
+                removed={removed.filter((r) => !r.range)} busy={busy} canUndo={!!cuts?.can_undo}
+                onSeek={(t) => { if (video.current) { video.current.pause(); video.current.currentTime = Math.max(0, Math.min(duration, t)); } }}
+                onCommit={(ranges) => void run(() => api.timeCuts(id, ranges))}
+                onUndo={() => void run(() => api.undo(id))} onTouch={() => setSel(null)}>
+                {fxItems.length > 0 && (
+                  <div className="fx-track" title="Your effects – click one to edit it" style={{ height: 6 + 14 * fxLanes.n }}>
+                    {fxItems.map((o) => (
+                      <button key={o.id} className={`fx-block ${o.id === liveFx?.id ? "now" : ""}`}
+                        style={{ left: `${(o.start / duration) * 100}%`, width: `max(6px, ${((o.end - o.start) / duration) * 100}%)`, top: 3 + 14 * (fxLanes.lane[o.id] ?? 0) }}
+                        title={`${o.type} · ${formatTime(o.start)}`}
+                        onClick={() => { setPanel("effects"); seek(o.start, false); window.dispatchEvent(new CustomEvent("cc-select-fx", { detail: o.id })); }} />
+                    ))}
+                    <span className="playhead" style={{ left: `${(time / duration) * 100}%` }} />
+                  </div>
+                )}
+              </CutTimeline>
               <div className="rm-legend small">
                 {([["pause", "Pauses"], ["slip", "Slips / retakes"], ["gaze", "No eye contact"], ["filler", "Filler words"], ["manual", "Removed by you"]] as const)
                   .filter(([k]) => removedSum(k) > 0).map(([k, label]) => (
@@ -654,17 +668,6 @@ export function ProjectView({ id }: { id: string }) {
                   <div><span className="muted small">After</span><strong className="after">{formatTime(newDur)}</strong></div>
                   <span className="demo-save">−{Math.round((1 - newDur / oldDur) * 100)} %</span>
                   <a className="btn small-btn" href={`#/thumbnail/${id}`}>Make the thumbnail →</a>
-                </div>
-              )}
-              {fxItems.length > 0 && (
-                <div className="fx-track" title="Your effects – click one to edit it" style={{ height: 6 + 14 * fxLanes.n }}>
-                  {fxItems.map((o) => (
-                    <button key={o.id} className={`fx-block ${o.id === liveFx?.id ? "now" : ""}`}
-                      style={{ left: `${(o.start / duration) * 100}%`, width: `max(6px, ${((o.end - o.start) / duration) * 100}%)`, top: 3 + 14 * (fxLanes.lane[o.id] ?? 0) }}
-                      title={`${o.type} · ${formatTime(o.start)}`}
-                      onClick={() => { setPanel("effects"); seek(o.start, false); window.dispatchEvent(new CustomEvent("cc-select-fx", { detail: o.id })); }} />
-                  ))}
-                  <span className="playhead" style={{ left: `${(time / duration) * 100}%` }} />
                 </div>
               )}
             </>

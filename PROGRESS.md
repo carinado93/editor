@@ -445,3 +445,30 @@ All drawn from scratch in Carina's colours/fonts – no CapCut assets (templates
 - Tested in a real browser with a sample video (upload → progress → timeline → thumbnail): no name/path leaks,
   0 console messages; ?demo=0 shows everything as before.
 - 7 Dec: Windows 'PermissionError [WinError 5] Zugriff verweigert' on project.json: new `fsutil` – unique temp names, os.replace retried for ~3 s (scanner/OneDrive/indexer holding the file), then direct-write fallback; used for project/cut/clip/studio state and media/render temp files. Tests added.
+
+## 15 Dec 2026 – Cut detection after her test (retakes, false "doubled", pauses, lost "and") + cutting on the timeline
+- Retakes (`cuts.py`): the LAST take always stays complete. A repeat inside the next sentence is no retake any more
+  (`_moved_on`: "… isn't proof that you have failed. It's proof that you have …" used to strike "proof that you have
+  failed. It's" in the good take); a retake may only replace an earlier winner from that take's first word; chain
+  links that are just the middle of a longer repeat are ignored (`_part_of_longer_repeat` – her pauses made
+  "crying in the car" look like a sentence start, which cut into take 2).
+- False positives: "no" only counts as a self-correction when it stands alone (`_has_correction`; "what can I say no
+  to?" was cut because of it); a finished sentence whose next sentence merely starts the same ("What can I … ? What
+  can I … ?") is dropped (≤ 50 % repeated) or only a suggestion (< 70 %); whole short words are never "broken-off
+  words" ("we went", "so some", "be because" – `COMMON_SHORT_WORDS`).
+- Pauses: new `silence.py` measures real silence in `ton.wav` (20 ms frames like `noises.py`; voice = louder than
+  noise floor + 5…10 dB AND voiced/periodic ≥ 0.42, or within 14 dB of her speech level). `cuts.timeline(…,
+  silences)` shortens every silent stretch longer than the tempo limit (normal: > 0.45 s → 0.30 s) even when the
+  recognised word times hide it (stretched words), and never cuts through sound: quiet speech missing from the
+  transcript stays, breathing counts as silence. Stored as `silences` in schnitte.json (not sent to the browser, not
+  part of undo); older projects are measured once on load. Without sound the old word-time rule applies.
+- Kept words next to a cut: a cut never starts before a kept word ends / ends after the next begins; words shorter
+  than 0.2 s keep ≥ 0.12 s of air; "sounds without words" longer than 0.7 s are treated as speech when sound info exists.
+- Manual cuts (`time_cuts`): removed exactly as set (ms), overlapping ranges merge, clamped to the video
+  (`cutstore.clean_time_cuts`), minimum 20 ms. New `frontend/src/CutTimeline.tsx` under the player: drag to mark a
+  part or "Split here" twice + click the piece → "Cut this part out" (Del); click a cut → drag handles, exact fields
+  (m:ss.mmm), ±10 ms / ±1 frame, restore, undo; zoom (buttons, slider, Ctrl+wheel, up to 1 px = 1 ms), time ruler,
+  horizontal scroll, playhead kept in view. The old "Cut by time" box stays and shows the same cuts.
+- Tests: `tests/test_cut_feedback.py` (synthetic words and synthetic sound – her real project was not available).
+  Browser check (Chromium/Playwright) with a synthetic project: mark/cut, handles (also zoomed), fields, split,
+  restore, undo – no console errors.

@@ -11,7 +11,7 @@ import threading
 import time
 
 from . import fsutil
-from . import cuts, gaze, noises, projects
+from . import cuts, gaze, noises, projects, silence
 from .fx import TEXT_COLORS as _TEXT_COLORS
 from .errors import UserError
 
@@ -43,6 +43,14 @@ def _noises(pid: str, t: dict) -> list[dict]:
         return noises.find(projects.path(pid, "ton.wav"), cuts.flat_words(t), face_samples=face)
     except Exception:  # noqa: BLE001 – Zusatz, darf nie stören
         return []
+
+
+def _silences(pid: str, t: dict) -> dict | None:
+    """Stille-Karte aus dem Ton (wo spricht wirklich niemand?). None = kein Ton → es gelten nur die Wort-Zeiten."""
+    try:
+        return silence.analyse(projects.path(pid, "ton.wav"), cuts.flat_words(t))
+    except Exception:  # noqa: BLE001 – Zusatz, darf nie stören
+        return None
 
 
 def _file(pid: str):
@@ -127,6 +135,8 @@ def create(pid: str, transcript: dict | None = None) -> dict:
     cl["history"] = []
     cl["noises"] = _noises(pid, t)
     cl["noises_v"] = noises.VERSION
+    cl["silences"] = _silences(pid, t)
+    cl["silences_v"] = silence.VERSION
     _save(pid, cl)
     return cl
 
@@ -139,6 +149,10 @@ def load(pid: str) -> dict:
     if cl.get("noises_v") != noises.VERSION:  # ältere Projekte: Laute (neu) suchen
         cl["noises"] = _noises(pid, _transcript(pid))
         cl["noises_v"] = noises.VERSION
+        _save(pid, cl)
+    if cl.get("silences_v") != silence.VERSION:  # ältere Projekte: Stille im Ton einmal nachmessen
+        cl["silences"] = _silences(pid, _transcript(pid))
+        cl["silences_v"] = silence.VERSION
         _save(pid, cl)
     return cl
 
@@ -194,7 +208,7 @@ def view(pid: str, cutlist: dict | None = None) -> dict:
     if cutlist is None:
         cl = _migrate_to_effects(pid, cl)
     ev = cuts.evaluate(t, cl)
-    public = {k: v for k, v in cl.items() if k not in ("history", "fx_versions", "_ts")}
+    public = {k: v for k, v in cl.items() if k not in ("history", "fx_versions", "_ts", "silences")}
     public.setdefault("buzzwords", [])
     public.setdefault("overlays", [])
     defaults = REEL_RENDER_DEFAULTS if cl["settings"].get("no_cuts") else RENDER_DEFAULTS
@@ -205,7 +219,7 @@ def view(pid: str, cutlist: dict | None = None) -> dict:
 def _change(pid: str, fn) -> dict:
     with _lock:
         cl = load(pid)
-        snapshot = {k: copy.deepcopy(v) for k, v in cl.items() if k not in ("history", "fx_versions")}
+        snapshot = {k: copy.deepcopy(v) for k, v in cl.items() if k not in ("history", "fx_versions", "silences")}
         snapshot["_ts"] = time.time()
         fn(cl)
         cl.setdefault("history", []).append(snapshot)
@@ -246,19 +260,41 @@ def set_words(pid: str, indices: list[int], cut: bool) -> dict:
     return _change(pid, fn)
 
 
-def set_time_cuts(pid: str, ranges: list) -> dict:
-    """Zeitbereiche selbst herausschneiden (auch Stellen ohne Sprechen, z. B. Anfang/Ende eines Clips)."""
-    clean = []
+def clean_time_cuts(ranges: list, duration: float = 0.0) -> list[list[float]]:
+    """Zeitbereiche aufräumen: sortieren, auf das Video begrenzen, auf Millisekunden runden, Überlappendes verbinden."""
+    clean: list[list[float]] = []
     for r in ranges or []:
         try:
             a, b = sorted((float(r[0]), float(r[1])))
         except (TypeError, ValueError, IndexError):
             continue
-        if b - a > 0.05:
-            clean.append([round(max(0.0, a), 3), round(b, 3)])
+        a = max(0.0, a)
+        if duration:
+            b = min(b, duration)
+        if b - a >= cuts.MIN_TIME_CUT:
+            clean.append([round(a, 3), round(b, 3)])
+    clean.sort()
+    merged: list[list[float]] = []
+    for a, b in clean:
+        if merged and a <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], b)
+        else:
+            merged.append([a, b])
+    return merged
+
+
+def set_time_cuts(pid: str, ranges: list) -> dict:
+    """Zeitbereiche selbst herausschneiden (auch Stellen ohne Sprechen, z. B. Anfang/Ende eines Clips).
+    Die ganze Liste wird ersetzt: neuer Schnitt = Liste + Bereich, Griff verschoben = Bereich geändert,
+    zurückholen = Bereich weglassen. Jeder Schritt lässt sich rückgängig machen."""
+    try:
+        duration = float(dur_total(_transcript(pid)) or 0.0)
+    except UserError:
+        duration = 0.0
+    clean = clean_time_cuts(ranges, duration)
 
     def fn(cl):
-        cl["time_cuts"] = sorted(clean)
+        cl["time_cuts"] = clean
     return _change(pid, fn)
 
 
@@ -305,6 +341,8 @@ def undo(pid: str) -> dict:
         prev = hist.pop()
         prev["history"] = hist
         prev["fx_versions"] = cl.get("fx_versions", [])   # Versionen gehen beim Rückgängigmachen nicht verloren
+        prev["silences"] = cl.get("silences")             # Messung am Ton, kein Bearbeitungsschritt
+        prev["silences_v"] = cl.get("silences_v")
         prev.pop("_ts", None)
         _save(pid, prev)
         return view(pid, prev)
@@ -341,6 +379,8 @@ def refresh(pid: str) -> None:
         cl["detections"] = rebuilt["detections"]
         cl["noises"] = _noises(pid, t)  # nach neuer Blick-Analyse: Grimassen mit einbeziehen
         cl["noises_v"] = noises.VERSION
+        cl["silences"] = _silences(pid, t)
+        cl["silences_v"] = silence.VERSION
         _apply_overrides(cl)
         _save(pid, cl)
 

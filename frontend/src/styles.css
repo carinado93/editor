@@ -708,7 +708,8 @@ kbd {
   background: #faf0cf;
 }
 
-.word.cut-manuell {
+.word.cut-manuell,
+.word.cut-zeit {
   color: var(--c-manuell);
   text-decoration-color: var(--c-manuell);
   background: var(--creme-2);
@@ -2492,3 +2493,44 @@ body.demo * { scroll-behavior: smooth; }
 .timeline .playhead { z-index: 2; }
 .fx-live { transition: opacity .25s ease; }
 .ov-fx-badge { display: none !important; }  /* effects now play live in the big video */
+
+/* ---------- Cut timeline (15 Dec 2026): zoom, time ruler, cut it yourself with handles */
+.ctl { margin-top: 8px; }
+.ctl-bar { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+.ctl-bar .btn { width: auto; }
+.ctl-step { display: inline-flex; align-items: center; gap: 4px; }
+.ctl-now { font-variant-numeric: tabular-nums; font-weight: 600; min-width: 74px; text-align: center; }
+.ctl-zoom { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+.ctl-zoom input[type=range] { width: 110px; }
+.ctl-scale { min-width: 78px; font-variant-numeric: tabular-nums; }
+.ctl-scroll { overflow-x: auto; overflow-y: hidden; margin-top: 6px; padding-bottom: 4px; }
+.ctl-inner { position: relative; min-width: 100%; }
+.ctl-ruler { position: relative; height: 20px; user-select: none; overflow: hidden; }
+.ctl-ruler .tick { position: absolute; bottom: 0; width: 1px; height: 5px; background: #c9bfd8; }
+.ctl-ruler .tick.major { height: 9px; background: #8d7aa8; }
+.ctl-ruler .tick i { position: absolute; bottom: 9px; left: 3px; font-style: normal; font-size: 10.5px; color: #6f5d8c;
+  white-space: nowrap; font-variant-numeric: tabular-nums; }
+.timeline.ctl-track { height: 38px; margin-top: 0; overflow: hidden; cursor: crosshair; touch-action: pan-y; user-select: none; }
+.ctl-track .tcut { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(135deg, #8a79a8, #8a79a8 5px, #9a8cb4 5px, #9a8cb4 10px);
+  border-radius: 3px; cursor: pointer; z-index: 3; box-sizing: border-box; }
+.ctl-track .tcut:hover, .ctl-track .tcut.on { outline: 2px solid var(--lila-tief); outline-offset: -2px; }
+.ctl-track .tsel { position: absolute; top: 0; bottom: 0; background: rgba(233, 180, 76, .45); outline: 2px solid var(--senf);
+  outline-offset: -2px; border-radius: 3px; z-index: 4; pointer-events: none; }
+.ctl-track .handle { position: absolute; top: 0; bottom: 0; width: 9px; background: var(--lila-tief); cursor: ew-resize;
+  pointer-events: auto; touch-action: none; opacity: 0; }
+.ctl-track .handle::after { content: ""; position: absolute; top: 30%; bottom: 30%; left: 4px; width: 1px; background: #fff; }
+.ctl-track .handle.l { left: 0; border-radius: 3px 0 0 3px; }
+.ctl-track .handle.r { right: 0; border-radius: 0 3px 3px 0; }
+.ctl-track .tcut:hover .handle, .ctl-track .tcut.on .handle, .ctl-track .tsel .handle { opacity: 1; }
+.ctl-track .tsel .handle { background: #b98416; }
+.ctl-track .split { position: absolute; top: 0; bottom: 0; width: 0; border-left: 2px dashed var(--lila-tief); z-index: 4; pointer-events: none; }
+.ctl-track .playhead { z-index: 5; pointer-events: none; }
+.ctl-detail { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-top: 6px; min-height: 30px; }
+.ctl-detail .btn { width: auto; }
+.ctl-edge { display: inline-flex; align-items: center; gap: 3px; }
+.ctl-edge input { width: 92px; font: inherit; font-variant-numeric: tabular-nums; text-align: center; padding: 3px 4px;
+  border: 1px solid #d9cfe8; border-radius: 6px; background: #fff; }
+.ctl-edge .nudge { font: inherit; font-size: 11px; padding: 2px 5px; border: 1px solid #d9cfe8; border-radius: 6px;
+  background: #f6f1fb; color: var(--lila-tief); cursor: pointer; }
+.ctl-edge .nudge:hover:not(:disabled) { background: #e9dff6; }
+.ctl-edge .nudge:disabled { opacity: .5; cursor: default; }
