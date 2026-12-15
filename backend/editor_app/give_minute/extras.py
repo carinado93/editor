@@ -1,8 +1,8 @@
 """What goes with the video: thumbnail 1920×1080, title ideas, description, exactly 5 hashtags, YouTube tags.
 
-Thumbnail = the approved layout of the series: her own photo (or a frame of this video) on the right, the left
-side filled with a soft blur of the same picture, the topic as giant lilac words *behind* her, on top
-"give me 1 minute…" in italics and the promise in Anton. Only her own pictures are used.
+Thumbnail = the approved layout of the series (see `thumbnail.py`, shared with the Thumbnail tab): her own photo
+(or a frame of this video) on one side, the other side a soft stretched strip of the same picture, there
+"give me 1 minute…" in italics, the promise in Anton and the topic huge in lilac. Only her own pictures are used.
 Texts: Claude when a key is saved, otherwise simple templates – and the result says which one it was.
 """
 from __future__ import annotations
@@ -12,28 +12,13 @@ import re
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter, ImageOps
+from PIL import Image, ImageOps
 
 from .. import fsutil
-from . import builders, draw, masks
+from . import builders, masks
 
 TW, TH = 3840, 2160
 MAX_BYTES = 2_000_000          # YouTube limit for thumbnails
-
-
-def _fit(photo: Image.Image) -> Image.Image:
-    """16:9 crop of her photo, as wide as possible, slightly above the middle (keeps the head)."""
-    photo = ImageOps.exif_transpose(photo).convert("RGB")
-    pw, ph = photo.size
-    ch = int(pw * 9 / 16)
-    if ch <= ph:
-        y0 = int((ph - ch) * 0.2)
-        crop = photo.crop((0, y0, pw, y0 + ch))
-    else:
-        cw = int(ph * 16 / 9)
-        x0 = (pw - cw) // 2
-        crop = photo.crop((x0, 0, x0 + cw, ph))
-    return crop.resize((TW, TH), Image.LANCZOS)
 
 
 def promise_lines(words: list[dict], hook: dict | None) -> list[str]:
@@ -48,47 +33,21 @@ def promise_lines(words: list[dict], hook: dict | None) -> list[str]:
     return [" ".join(txt[:cut]), " ".join(txt[cut:])]
 
 
-def thumbnail(photo: Image.Image, topic: str, lines: list[str], mask_fn=None, face_cx: float | None = None) -> Image.Image:
-    """The series thumbnail at 3840×2160 (save with `save_thumbnail`). mask_fn(rgb) → uint8 mask (tests).
-    face_cx = where her face is in the picture (0…1 of the width); then the picture is pushed right so that she
-    stands at about 3/4 and the text has the left side for itself (frames of the video have her in the middle)."""
-    crop = _fit(photo)
-    OX = 980 if face_cx is None else int(min(1900, max(700, 0.76 * TW - face_cx * TW)))
-    strip = crop.crop((0, 0, int(TW * 0.12), TH)).resize((OX + 400, TH), Image.BICUBIC).filter(ImageFilter.GaussianBlur(30))
-    canvas = Image.new("RGB", (TW, TH))
-    canvas.paste(strip, (0, 0))
-    fade = Image.new("L", crop.size, 255)
-    d = ImageDraw.Draw(fade)
-    for i in range(300):
-        d.line((i, 0, i, TH), fill=int(255 * i / 300))
-    canvas.paste(crop, (OX, 0), fade)
-    base = np.array(canvas)
-    small = np.asarray(canvas.resize((1920, 1080), Image.LANCZOS))
-    m8 = (mask_fn or masks.person_mask)(small)
-    M = masks.curve(np.asarray(Image.fromarray(m8).resize((TW, TH), Image.BILINEAR)))[..., None]
-    comp = base.copy()
-    X = 130
-    avail = 1780 - X
-    tw = [w for w in topic.upper().split() if w][:3] or ["ONE MINUTE"]
-    if len(tw) == 3:
-        tw = [tw[0], " ".join(tw[1:])] if len(tw[0]) >= len(tw[2]) else [" ".join(tw[:2]), tw[2]]
-    longest = max(tw, key=lambda w: draw.wlen(w, "anton", 700))
-    sz = int(700 * min(1.0, avail / draw.wlen(longest, "anton", 700)))
-    ys = [1180, 1650] if len(tw) == 2 else [1415]
-    for txt, y in zip(tw, ys):
-        sp = draw.text_sprite(txt, "anton", sz, draw.COLORS["lilac"])
-        draw.blend(comp, sp.a, X - 80 - sp.ox + 80, y - sp.th / 2 - sp.oy)
-    out = (comp.astype(np.float32) * (1 - M) + base.astype(np.float32) * M).astype(np.uint8)
-    glow = 22
-    sp = draw.text_sprite("give me 1 minute…", "ital", 230, draw.COLORS["brown"], 0, glow)
-    draw.blend(out, sp.a, X - sp.ox, 200 - sp.oy)
-    y = 480
-    for ln in lines[:2]:
-        size = int(210 * min(1.0, avail / max(1.0, draw.wlen(ln, "anton", 210))))
-        sp = draw.text_sprite(ln, "anton", size, draw.COLORS["brown"], 0, glow)
-        draw.blend(out, sp.a, X - sp.ox, y - sp.oy)
-        y += int(size * 1.0) + 20
-    return Image.fromarray(out)
+def thumbnail(photo: Image.Image, topic: str, lines: list[str], mask_fn=None, face_cx: float | None = None,
+              face_fn=None) -> Image.Image:
+    """The series thumbnail at 3840×2160 (save with `save_thumbnail`) – drawn by `thumbnail.compose`, the same
+    renderer the Thumbnail tab uses. mask_fn(rgb) → uint8 mask of her, face_fn(image) → face box 0…1 (tests).
+    face_cx = where her face is (0…1 of the width) when no face is found in the picture."""
+    from . import thumbnail as design
+    photo = ImageOps.exif_transpose(photo).convert("RGB")
+    small = photo.copy()
+    small.thumbnail((1920, 1920))
+    mask = (mask_fn or masks.person_mask)(np.asarray(small))
+    if face_fn is None:
+        from .. import gaze
+        face_fn = gaze.photo_face
+    opts = design.Options(topic=topic or "ONE MINUTE", middle=" / ".join(lines[:2]) if lines else design.MIDDLES[0])
+    return design.compose(photo, opts, face=face_fn(photo), mask=mask, width=TW, face_cx=face_cx).image
 
 
 def save_thumbnail(img: Image.Image, path: Path) -> dict:

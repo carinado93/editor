@@ -331,7 +331,7 @@ def test_sounds_only_on_big_moments_and_the_voice_stays():
 
 # ---------------------------------------------------------------- thumbnail and texts
 
-def test_thumbnail_is_1920_wide_under_2_mb_with_the_topic_behind_her(tmp_path):
+def test_thumbnail_is_1920_wide_under_2_mb_with_the_topic_beside_her(tmp_path):
     photo = Image.new("RGB", (2400, 1600), (200, 190, 180))
 
     def mask(rgb):
@@ -341,14 +341,14 @@ def test_thumbnail_is_1920_wide_under_2_mb_with_the_topic_behind_her(tmp_path):
     ws = ex_words()
     lines = extras.promise_lines(ws, builders.find_hook(ws))
     assert lines == ["I'LL CHANGE HOW YOU", "FEEL ABOUT"]
-    img = extras.thumbnail(photo, "STARTING OVER", lines, mask_fn=mask)
+    img = extras.thumbnail(photo, "STARTING OVER", lines, mask_fn=mask, face_fn=lambda im: None)
     info = extras.save_thumbnail(img, tmp_path / "t.jpg")
     out = Image.open(tmp_path / "t.jpg")
     assert out.size == (1920, 1080) and info["bytes"] < 2_000_000
     a = np.asarray(out).astype(int)
     lilac = (np.abs(a - (122, 100, 158)).sum(axis=2) < 40)
-    assert lilac[500:1000, 60:900].sum() > 20000                       # the giant topic word, left
-    assert lilac[400:, 1320:1680].sum() == 0                           # never on her
+    assert lilac[500:1000, 60:960].sum() > 20000                       # the giant topic word, left
+    assert lilac[:, 1000:].sum() == 0                                  # never on her (she is on the right)
 
 
 def test_texts_fall_back_to_templates_and_say_so(data):
