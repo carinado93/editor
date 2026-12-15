@@ -1,8 +1,10 @@
-"""Projects of the mode "Give me 1 minute": upload (video + SRT) → plan → test stills → her approval → render.
+"""The mode "Give me 1 minute" inside a project (Effects tab): plan → test stills → her approval → render.
 
-Everything of one project lives in daten/give-minute/<id>/. The uploaded video is only ever read.
+Picture and words come from the project (see `source`): the video with her cuts applied, the transcript without
+the struck words. Everything of this mode lives in <project>/gm1/. The original video is only ever read.
 Order is enforced here, not only in the UI: no stills without a plan, no render without her approval of the
-stills that belong to the current plan (any change to the plan takes the approval away again).
+stills that belong to the current plan (any change to the plan takes the approval away again), and nothing at
+all with a plan that was made for an older cut.
 """
 from __future__ import annotations
 
@@ -14,21 +16,19 @@ import time
 import traceback
 from pathlib import Path
 
-import numpy as np
 from PIL import Image
 
-from .. import fsutil, media
-from ..config import ROOT
+from .. import fsutil, media, projects
 from ..errors import UserError
-from . import analysis, builders, extras, masks, planner, render, sound, srt
+from . import analysis, builders, extras, masks, planner, render, sound, source
 
-BASE = ROOT / "daten" / "give-minute"
-VIDEO_EXT = {".mp4", ".mov", ".m4v", ".mkv"}
 PHOTO_EXT = {".jpg", ".jpeg", ".png", ".webp"}
-MAX_FILE = 20 * 1024 ** 3
 MAX_SECONDS = 180                 # the mode is for ~1-minute videos
 PREVIEW_W = 1280
 N_STILLS = 12
+COMBINED = ["Your cuts from the Cut tab (the parts that stay, in original size)"]
+NOT_COMBINED = ["Stickers and text effects of this Effects tab", "Subtitles and highlighted words",
+                "Time-lapse ranges", "Automatic zoom at cuts", "Sound polish (loudness, noise)"]
 
 _lock = threading.RLock()
 _q: "queue.Queue[tuple[str, str]]" = queue.Queue()
@@ -36,17 +36,20 @@ _worker: threading.Thread | None = None
 
 
 def pdir(sid: str) -> Path:
-    if not re.fullmatch(r"[\w-]+", sid or "") or sid in ("history", "feedback_rules"):
-        raise UserError("Unknown project.")
-    return BASE / sid
+    """sid = the project id. Folder of this mode inside the project."""
+    return projects.path(sid, "gm1")
+
+
+def _empty() -> dict:
+    return {"video": None, "words": [], "words_source": "", "plan": None, "sound": "none", "stills": None,
+            "approved": False, "result": None, "extras": None, "photo": None, "job": {}, "based_on": None}
 
 
 def load(sid: str) -> dict:
+    projects.load(sid)                                  # unknown project → error
     f = pdir(sid) / "state.json"
-    if not f.exists():
-        raise UserError("Unknown project.")
     with _lock:
-        st = json.loads(f.read_text(encoding="utf-8"))
+        st = {**_empty(), **(json.loads(f.read_text(encoding="utf-8")) if f.exists() else {})}
     job = st.get("job") or {}
     if job.get("status") in ("waiting", "running") and (_worker is None or not _worker.is_alive()):
         job.update(status="error", error="The app was restarted while working – please press the button again.")
@@ -70,41 +73,35 @@ def update(sid: str, fn) -> dict:
         return save(sid, st)
 
 
-def create(name: str = "") -> dict:
-    sid = f"g{int(time.time() * 1000)}"
-    return save(sid, {"name": (name or "").strip()[:80] or time.strftime("Video %d %b %Y"), "created": time.time(),
-                      "video": None, "srt": None, "words": [], "words_source": "", "plan": None, "sound": "none",
-                      "stills": None, "approved": False, "result": None, "extras": None, "photo": None, "job": {}})
-
-
-def list_all() -> list[dict]:
-    out = []
-    if BASE.exists():
-        for d in sorted(BASE.iterdir(), reverse=True):
-            if (d / "state.json").exists():
-                try:
-                    st = load(d.name)
-                except (UserError, ValueError):
-                    continue
-                out.append({"sid": d.name, "name": st["name"], "created": st.get("created", 0),
-                            "has_video": bool(st.get("video")), "done": bool(st.get("result"))})
-    return out
-
-
-def delete(sid: str) -> None:
-    import shutil
-    d = pdir(sid)
-    if d.exists():
-        shutil.rmtree(d, ignore_errors=True)
+def stale(sid: str, st: dict | None = None) -> bool:
+    """True when the cuts (or struck words) changed after the plan was made: its words and times no longer fit."""
+    st = st or load(sid)
+    if not st.get("plan") or not st.get("based_on"):
+        return False
+    try:
+        return source.state(sid)["sig"] != st["based_on"]["sig"]
+    except UserError:
+        return True
 
 
 def view(sid: str) -> dict:
     """What the UI needs (no word list, no timeline entries)."""
     st = load(sid)
     plan = st.get("plan")
-    out = {k: st.get(k) for k in ("sid", "name", "video", "srt", "words_source", "sound", "stills", "approved", "result",
-                                  "extras", "photo", "job")}
+    out = {k: st.get(k) for k in ("sid", "video", "words_source", "sound", "stills", "approved", "result",
+                                  "extras", "photo", "job", "based_on")}
     out["n_words"] = len(st.get("words") or [])
+    out["combined"], out["not_combined"] = COMBINED, NOT_COMBINED
+    try:
+        cur = source.state(sid)
+        out["source"] = {"ready": True, "duration": cur["duration"], "cuts": cur["cuts"],
+                         "original_duration": round(cur["info"]["duration"], 3),
+                         "width": cur["info"]["width"], "height": cur["info"]["height"],
+                         "too_long": cur["duration"] > MAX_SECONDS, "other_effects": other_effects(sid)}
+        out["stale"] = bool(plan and st.get("based_on") and cur["sig"] != st["based_on"]["sig"])
+    except UserError as exc:
+        out["source"] = {"ready": False, "reason": str(exc)}
+        out["stale"] = bool(plan)
     if plan:
         dur = st["video"]["info"]["duration"] if st.get("video") else 60.0
         out["plan"] = {"rows": planner.table(plan["rows"]), "source": plan["source"], "notes": plan.get("notes", []),
@@ -128,22 +125,14 @@ def menu() -> list[dict]:
     return out
 
 
-# ---------------------------------------------------------------- uploads
-
-def write_chunk(sid: str, upload_id: str, offset: int, data: bytes) -> int:
-    if not re.fullmatch(r"[\w-]{4,64}", upload_id):
-        raise UserError("Bad upload.")
-    f = pdir(sid) / f"{upload_id}.part"
-    f.parent.mkdir(parents=True, exist_ok=True)
-    size = f.stat().st_size if f.exists() else 0
-    if offset != size:
-        return size
-    if size + len(data) > MAX_FILE:
-        f.unlink(missing_ok=True)
-        raise UserError("This video is larger than 20 GB.")
-    with f.open("ab") as fh:
-        fh.write(data)
-    return size + len(data)
+def other_effects(sid: str) -> int:
+    """How many effects of the normal Effects tab are switched on (they are not part of this mode's video)."""
+    from .. import cutstore
+    try:
+        cl = cutstore.view(sid)["cutlist"]
+    except Exception:  # noqa: BLE001
+        return 0
+    return sum(1 for o in cl.get("overlays", []) if o.get("on", True)) + len(cl.get("speed", []))
 
 
 def _reset(st: dict, plan: bool = True) -> None:
@@ -151,60 +140,6 @@ def _reset(st: dict, plan: bool = True) -> None:
         st["plan"] = None
     st["stills"] = None
     st["approved"] = False
-
-
-def finish_upload(sid: str, upload_id: str, name: str) -> dict:
-    d = pdir(sid)
-    part = d / f"{upload_id}.part"
-    ext = Path(name).suffix.lower()
-    if not part.exists():
-        raise UserError("Upload not found – please try again.")
-    if ext not in VIDEO_EXT:
-        part.unlink(missing_ok=True)
-        raise UserError("Please upload a video (mp4, mov, m4v, mkv).")
-    dst = d / f"original{ext}"
-    for old in d.glob("original.*"):
-        old.unlink(missing_ok=True)
-    fsutil.replace(part, dst)
-    try:
-        info = media.probe(dst)
-    except UserError:
-        dst.unlink(missing_ok=True)
-        raise
-    if info["duration"] > MAX_SECONDS:
-        dst.unlink(missing_ok=True)
-        raise UserError(f"This video is {info['duration'] / 60:.1f} minutes long. This mode is made for videos of about 1 minute "
-                        f"(up to {MAX_SECONDS // 60} minutes).")
-    for f in ("analysis.json", "heard.json"):
-        (d / f).unlink(missing_ok=True)
-    import shutil
-    shutil.rmtree(d / "masks", ignore_errors=True)
-
-    def fn(st):
-        st["video"] = {"file": dst.name, "name": name, "info": info}
-        st["result"] = None
-        _reset(st)
-    return update(sid, fn)
-
-
-def set_srt(sid: str, name: str, data: bytes) -> dict:
-    try:
-        text = data.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        text = data.decode("latin-1")
-    entries = srt.parse(text)
-    if not entries:
-        raise UserError("No subtitles were found in this file. Please upload the .srt file of the video.")
-    ws = srt.words(entries)
-    d = pdir(sid)
-    fsutil.write_text(d / "subtitles.srt", text)
-
-    def fn(st):
-        st["srt"] = {"name": name, "entries": len(entries)}
-        st["words"] = ws
-        st["words_source"] = "srt"
-        _reset(st)
-    return update(sid, fn)
 
 
 def set_photo(sid: str, name: str, data: bytes) -> dict:
@@ -242,6 +177,12 @@ def _need_plan(st: dict) -> dict:
     return st["plan"]
 
 
+def _fresh(sid: str, st: dict) -> None:
+    if stale(sid, st):
+        raise UserError("The cut of this video has changed since the plan was made, so words and times no longer fit. "
+                        "Please press \"Suggest a new plan\".")
+
+
 def _row(plan: dict, rid: str) -> dict:
     r = next((r for r in plan["rows"] if r["id"] == rid), None)
     if r is None:
@@ -253,6 +194,7 @@ def edit_row(sid: str, rid: str, action: str, typ: str = "", variant: str = "", 
     """accept / delete / restore / swap. Deleting and swapping are remembered in feedback_rules.json."""
     def fn(st):
         plan = _need_plan(st)
+        _fresh(sid, st)
         r = _row(plan, rid)
         dur = st["video"]["info"]["duration"]
         before = planner.kind(r)
@@ -315,6 +257,8 @@ def set_sound(sid: str, mode: str) -> dict:
 def approve(sid: str, yes: bool = True) -> dict:
     def fn(st):
         _need_plan(st)
+        if yes:
+            _fresh(sid, st)
         if yes and not st.get("stills"):
             raise UserError("Please make the test stills first and look at them – then you can approve.")
         st["approved"] = bool(yes)
@@ -334,12 +278,14 @@ def _set_job(sid: str, **kw) -> None:
 def enqueue(sid: str, kind: str) -> dict:
     global _worker
     st = load(sid)
-    if not st.get("video"):
-        raise UserError("Please upload the video first.")
-    if kind == "plan" and not st.get("words"):
-        raise UserError("Please upload the subtitle file (.srt) of the video first.")
-    if kind in ("stills", "render"):
+    if kind == "plan":
+        cur = source.state(sid)                           # project ready, something left after the cuts
+        if cur["duration"] > MAX_SECONDS:
+            raise UserError(f"After your cuts this video is {cur['duration'] / 60:.1f} minutes long. This mode is made for "
+                            f"videos of about 1 minute (up to {MAX_SECONDS // 60} minutes).")
+    if kind in ("stills", "render", "extras"):
         _need_plan(st)
+        _fresh(sid, st)
     if kind == "render" and not st.get("approved"):
         raise UserError("The full video is only rendered after your OK. Please look at the test stills and approve them.")
     job = st.get("job") or {}
@@ -413,58 +359,30 @@ def _analysis(sid: str, st: dict, a: float, b: float) -> dict:
     return data
 
 
-def _heard(sid: str, st: dict, a: float, b: float) -> tuple[list[dict] | None, str]:
-    """Real word times from the app's speech recognition; (None, reason) when that is not possible here."""
-    d = pdir(sid)
-    f = d / "heard.json"
-    if f.exists():
-        try:
-            return json.loads(f.read_text(encoding="utf-8")), ""
-        except ValueError:
-            pass
-    video, info = _video(st)
-    if not info.get("has_audio"):
-        return None, "the video has no sound"
-    try:
-        wav = d / "audio16k.wav"
-        media.extract_audio(video, wav, info, _progress(sid, a, a + (b - a) * 0.2, "Listening to the words …"))
-        _set_job(sid, progress=round(a + (b - a) * 0.3, 3), message="Listening to the words …")
-        heard = srt.whisper_words(wav, d / "whisper", "en")
-        wav.unlink(missing_ok=True)
-        if not heard:
-            return None, "no words were recognised"
-        fsutil.write_text(f, json.dumps(heard))
-        return heard, ""
-    except media.Cancelled:
-        raise
-    except Exception as exc:  # noqa: BLE001 – the plan still works with estimated times
-        return None, str(exc)[:160]
-
-
 def make_plan(sid: str) -> None:
+    cur = source.state(sid)
+    d = pdir(sid)
+    video, info, fresh_cut = source.ensure_cut(sid, d, cur, _progress(sid, 0.0, 0.4, "Preparing your cut video (clean, original size) …"))
+    if fresh_cut:                                         # other pictures now → face track and masks are void
+        import shutil
+        (d / "analysis.json").unlink(missing_ok=True)
+        shutil.rmtree(d / "masks", ignore_errors=True)
+    update(sid, lambda s: s.update(video={"file": video.name, "name": cur["name"], "info": info}))
     st = load(sid)
-    info = st["video"]["info"]
-    data = _analysis(sid, st, 0.0, 0.45)
-    words = srt.words(srt.parse((pdir(sid) / "subtitles.srt").read_text(encoding="utf-8")))
-    heard, why = _heard(sid, st, 0.45, 0.8)
-    notes: list[str] = []
-    source = "srt"
-    if heard:
-        words, share = srt.align(words, heard)
-        source = "heard"
-        if share < 0.6:
-            notes.append(f"Only {share * 100:.0f} % of the subtitle words were found in the sound – some word times are estimated.")
-    else:
-        notes.append("Word times are estimated from the subtitle file (speech recognition was not available: "
-                     f"{why}). Texts may appear a moment too early or late – check the stills.")
-    _set_job(sid, progress=0.85, message="Thinking about the effects …")
+    data = _analysis(sid, st, 0.4, 0.85)
+    words = source.words(sid, cur)
+    if len(words) < 8:
+        raise UserError("The transcript of this project has too few words for an effect plan.")
+    _set_job(sid, progress=0.88, message="Thinking about the effects …")
     plan = planner.plan(words, info["duration"], sid=sid)
-    plan["notes"] = plan.get("notes", []) + notes + list(data.get("warnings") or [])
+    plan["notes"] = plan.get("notes", []) + list(data.get("warnings") or [])
 
     def fn(s):
         s["words"] = planner.correct(words)
-        s["words_source"] = source
+        s["words_source"] = "transcript"
         s["plan"] = plan
+        s["based_on"] = {"sig": cur["sig"], "cuts": cur["cuts"], "duration": cur["duration"], "made": int(time.time())}
+        s["result"] = None
         _reset(s, plan=False)
     update(sid, fn)
 
@@ -487,6 +405,7 @@ def _renderer(sid: str, st: dict, width: int | None = None):
 def make_stills(sid: str) -> None:
     """8–16 test stills as one tile (1280 px wide frames), one at every change of effect."""
     st = load(sid)
+    _fresh(sid, st)
     video, inf, tl, ms, r = _renderer(sid, st, PREVIEW_W)
     info = st["video"]["info"]
     times = render.still_times(tl, info["duration"], N_STILLS)
@@ -539,6 +458,7 @@ def render_final(sid: str) -> None:
     st = load(sid)
     if not st.get("approved"):
         raise UserError("The full video is only rendered after your OK.")
+    _fresh(sid, st)
     video, info, tl, ms, r = _renderer(sid, st)
     d = pdir(sid)
     ms.ensure(r.mask_frames(), _progress(sid, 0.0, 0.45, "Cutting you out for the giant words …"))
@@ -555,6 +475,11 @@ def render_final(sid: str) -> None:
         lrn = planner.learned()
         info2 = sound.add_to_video(out, out2, mode, tl, info["duration"], st["plan"].get("hook_end") or 4.0, lrn["fewer_sounds"])
         result["sound"] = {"file": out2.name, "mode": mode, "sounds": info2.get("sounds", 0), "per_minute": info2.get("per_minute", 0)}
+    from .. import outbox                                  # also on the Desktop, like every finished video
+    nice = f"{st['video']['name']} give me 1 minute {time.strftime('%Y-%m-%d %H-%M')}"
+    outbox.save("youtube", out, f"{nice}.mp4")
+    if result["sound"]:
+        outbox.save("youtube", d / result["sound"]["file"], f"{nice} ({'music' if mode == 'music' else 'music + sounds'}).mp4")
     planner.add_history(sid, st["plan"].get("topic", ""), [x for x in st["plan"]["rows"] if x.get("status") != "deleted"])
     update(sid, lambda s: s.update(result=result))
     make_extras(sid, 0.94, 1.0)
@@ -587,8 +512,10 @@ def make_extras(sid: str, a: float = 0.0, b: float = 1.0) -> None:
             face_cx = (x + w / 2) / info["width"]
     img = extras.thumbnail(photo, plan.get("topic") or "", extras.promise_lines(words, hook), face_cx=face_cx)
     meta = extras.save_thumbnail(img, d / "thumbnail.jpg")
+    from .. import outbox
+    outbox.save("thumbnails", d / "thumbnail.jpg", f"{st['video']['name']} give me 1 minute.jpg")
     _set_job(sid, progress=round(a + (b - a) * 0.6, 3), message="Writing title and description …")
-    tx = extras.texts(plan.get("topic") or st["name"], builders.text(words))
+    tx = extras.texts(plan.get("topic") or st["video"]["name"], builders.text(words))
     update(sid, lambda s: s.update(extras={"thumbnail": "thumbnail.jpg", "thumb_source": src, "thumb": meta, "made": int(time.time()), **tx}))
 
 

@@ -2085,11 +2085,7 @@ def studio_file(sid: str, sub: str, name: str, download: int = 0):
     return FileResponse(f, media_type=mt, filename=name if download else None)
 
 
-# ---------- Give me 1 minute (Dan-Martell-style 1-minute videos) ----------
-
-class Gm1NewBody(BaseModel):
-    name: str = ""
-
+# ---------- Give me 1 minute (inside a project, Effects tab) ----------
 
 class Gm1RowBody(BaseModel):
     action: str  # accept | delete | restore | swap
@@ -2110,134 +2106,87 @@ class Gm1ApproveBody(BaseModel):
     approved: bool = True
 
 
-@app.get("/api/gm1")
-def gm1_list():
+@app.get("/api/projects/{pid}/gm1")
+def gm1_get(pid: str):
     from .give_minute import store
 
-    return {"projects": store.list_all()}
+    return store.view(pid)
 
 
-@app.post("/api/gm1")
-def gm1_new(body: Gm1NewBody):
-    from .give_minute import store
-
-    return store.view(store.create(body.name)["sid"])
-
-
-@app.get("/api/gm1/{sid}")
-def gm1_get(sid: str):
-    from .give_minute import store
-
-    return store.view(sid)
-
-
-@app.delete("/api/gm1/{sid}")
-def gm1_delete(sid: str):
-    from .give_minute import store
-
-    store.delete(sid)
-    return {"ok": True}
-
-
-@app.put("/api/gm1/{sid}/upload/{upload_id}")
-async def gm1_upload_chunk(sid: str, upload_id: str, request: Request, offset: int = 0):
-    from .give_minute import store
-
-    return {"uploaded": store.write_chunk(sid, upload_id, offset, await request.body())}
-
-
-@app.post("/api/gm1/{sid}/upload/{upload_id}/finish")
-def gm1_upload_finish(sid: str, upload_id: str, name: str = "video.mp4"):
-    from .give_minute import store
-
-    store.finish_upload(sid, upload_id, name)
-    return store.view(sid)
-
-
-@app.put("/api/gm1/{sid}/srt")
-async def gm1_srt(sid: str, request: Request, name: str = "subtitles.srt"):
-    from .give_minute import store
-
-    data = await request.body()
-    if len(data) > 2 * 1024 ** 2:
-        raise UserError("This subtitle file is too big.")
-    store.set_srt(sid, name, data)
-    return store.view(sid)
-
-
-@app.put("/api/gm1/{sid}/photo")
-async def gm1_photo(sid: str, request: Request, name: str = "photo.jpg"):
+@app.put("/api/projects/{pid}/gm1/photo")
+async def gm1_photo(pid: str, request: Request, name: str = "photo.jpg"):
     from .give_minute import store
 
     data = await request.body()
     if len(data) > 40 * 1024 ** 2:
         raise UserError("This image is too big (max. 40 MB).")
-    store.set_photo(sid, name, data)
-    return store.view(sid)
+    store.set_photo(pid, name, data)
+    return store.view(pid)
 
 
-@app.post("/api/gm1/{sid}/job/{kind}")
-def gm1_job(sid: str, kind: str):
-    """plan | stills | render | extras. Render is refused until she has approved the stills."""
+@app.post("/api/projects/{pid}/gm1/job/{kind}")
+def gm1_job(pid: str, kind: str):
+    """plan | stills | render | extras. Render is refused until she has approved the stills; everything but
+    "plan" is refused when the cuts changed after the plan was made."""
     from .give_minute import store
 
     if kind not in store.JOBS:
         raise UserError("Unknown step.")
-    return store.enqueue(sid, kind)
+    return store.enqueue(pid, kind)
 
 
-@app.post("/api/gm1/{sid}/cancel")
-def gm1_cancel(sid: str):
+@app.post("/api/projects/{pid}/gm1/cancel")
+def gm1_cancel(pid: str):
     from .give_minute import store
 
-    return store.cancel(sid)
+    return store.cancel(pid)
 
 
-@app.put("/api/gm1/{sid}/row/{rid}")
-def gm1_row(sid: str, rid: str, body: Gm1RowBody):
+@app.put("/api/projects/{pid}/gm1/row/{rid}")
+def gm1_row(pid: str, rid: str, body: Gm1RowBody):
     from .give_minute import store
 
-    store.edit_row(sid, rid, body.action, body.type, body.variant, body.note)
-    return store.view(sid)
+    store.edit_row(pid, rid, body.action, body.type, body.variant, body.note)
+    return store.view(pid)
 
 
-@app.post("/api/gm1/{sid}/accept-all")
-def gm1_accept_all(sid: str):
+@app.post("/api/projects/{pid}/gm1/accept-all")
+def gm1_accept_all(pid: str):
     from .give_minute import store
 
-    store.accept_all(sid)
-    return store.view(sid)
+    store.accept_all(pid)
+    return store.view(pid)
 
 
-@app.post("/api/gm1/{sid}/note")
-def gm1_note(sid: str, body: Gm1NoteBody):
+@app.post("/api/projects/{pid}/gm1/note")
+def gm1_note(pid: str, body: Gm1NoteBody):
     from .give_minute import store
 
-    store.add_note(sid, body.note)
-    return store.view(sid)
+    store.add_note(pid, body.note)
+    return store.view(pid)
 
 
-@app.put("/api/gm1/{sid}/sound")
-def gm1_sound(sid: str, body: Gm1SoundBody):
+@app.put("/api/projects/{pid}/gm1/sound")
+def gm1_sound(pid: str, body: Gm1SoundBody):
     from .give_minute import store
 
-    store.set_sound(sid, body.mode)
-    return store.view(sid)
+    store.set_sound(pid, body.mode)
+    return store.view(pid)
 
 
-@app.put("/api/gm1/{sid}/approve")
-def gm1_approve(sid: str, body: Gm1ApproveBody):
+@app.put("/api/projects/{pid}/gm1/approve")
+def gm1_approve(pid: str, body: Gm1ApproveBody):
     from .give_minute import store
 
-    store.approve(sid, body.approved)
-    return store.view(sid)
+    store.approve(pid, body.approved)
+    return store.view(pid)
 
 
-@app.get("/api/gm1/{sid}/file/{name}")
-def gm1_file(sid: str, name: str, download: int = 0):
+@app.get("/api/projects/{pid}/gm1/file/{name}")
+def gm1_file(pid: str, name: str, download: int = 0):
     from .give_minute import store
 
-    f = store.file(sid, name)
+    f = store.file(pid, name)
     mt = {".jpg": "image/jpeg", ".png": "image/png", ".mp4": "video/mp4", ".mov": "video/quicktime"}.get(
         f.suffix.lower(), "application/octet-stream")
     return FileResponse(f, media_type=mt, filename=name if download else None,

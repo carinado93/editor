@@ -2536,7 +2536,18 @@ body.demo * { scroll-behavior: smooth; }
 .ctl-edge .nudge:disabled { opacity: .5; cursor: default; }
 
 /* ---------- Give me 1 minute ---------- */
+.gm1 { container-type: inline-size; }
 .gm1 h3 { margin: 0 0 8px; }
+.gm1-entry { display: flex; gap: 14px; align-items: center; justify-content: space-between; flex-wrap: wrap; border: 1px solid var(--flieder); margin-bottom: 12px; }
+.gm1-entry > div { flex: 1 1 260px; }
+.gm1-entry h3 { margin: 0 0 4px; font-size: 18px; }
+.gm1-entry p { margin: 0; }
+.gm1-entry .btn { width: auto; flex: 0 0 auto; }
+.gm1-combine { margin-top: 6px; }
+.gm1-combine summary { cursor: pointer; color: var(--lila); }
+.gm1-combine p { margin: 6px 0; }
+.gm1-stale { margin: 8px 0; }
+.gm1 .gm1-result video { max-height: none; }
 .gm1 .banner.gm1-warn { background: #fbf1d9; border-color: var(--senf); color: var(--braun); }
 .gm1-check { color: #8a5a12; margin: 4px 0; }
 .gm1-table-wrap { overflow-x: auto; margin-top: 10px; }
@@ -2567,3 +2578,19 @@ body.demo * { scroll-behavior: smooth; }
 .gm1-zoom { position: fixed; inset: 0; background: rgba(40, 30, 24, 0.86); display: grid; place-items: center; z-index: 50; cursor: zoom-out; padding: 20px; }
 .gm1-zoom img { max-width: 100%; max-height: 100%; border-radius: 8px; }
 @media (max-width: 800px) { .gm1-result { grid-template-columns: 1fr; } }
+
+/* in the narrow project panel the plan table becomes a list of cards */
+@container (max-width: 900px) {
+  .gm1-table { min-width: 0; }
+  .gm1-table thead { display: none; }
+  .gm1-table, .gm1-table tbody { display: block; }
+  .gm1-table tr.gm1-row { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; padding: 9px 4px; border-bottom: 1px solid var(--creme-2); }
+  .gm1-table tr.gm1-swap { display: block; }
+  .gm1-table tr.gm1-swap td:first-child { display: none; }
+  .gm1-table td { display: block; border: 0; padding: 1px 0; }
+  .gm1-table tr.gm1-row td { grid-column: 2; }
+  .gm1-table tr.gm1-row td.gm1-time { grid-column: 1; grid-row: 1 / span 5; padding-left: 6px; }
+  .gm1-table td[data-l]::before { content: attr(data-l) ": "; color: var(--braun-2); font-weight: 400; font-size: 0.78rem; }
+  .gm1-result { grid-template-columns: 1fr; }
+  .gm1-stills { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
+}

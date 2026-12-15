@@ -3,6 +3,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { YoutubePackage } from "./YoutubePackage";
 import { ReelPackage } from "./ReelPackage";
 import { EffectsPanel } from "./EffectsPanel";
+import { GiveMinutePanel } from "./give-minute/GiveMinutePanel";
 import { CutTimeline } from "./CutTimeline";
 import { api, formatSize, formatTime, type CutType, type CutView, type Detection, type Project, type Transcript, type Word } from "./api";
 
@@ -50,6 +51,7 @@ export function ProjectView({ id }: { id: string }) {
   const demo = useDemo();
   const srcToOutRef = useRef<(t: number) => number>((t) => t);
   const [panel, setPanel] = useState<string>(() => { try { return localStorage.getItem("cc-panel") || "cut"; } catch { return "cut"; } });
+  const [gm1Open, setGm1Open] = useState(false);
   useEffect(() => { try { localStorage.setItem("cc-panel", panel); } catch { /* egal */ } }, [panel]);
   const [transcript, setTranscript] = useState<Transcript | null>(null);
   const [cuts, setCuts] = useState<CutView | null>(null);
@@ -942,8 +944,23 @@ export function ProjectView({ id }: { id: string }) {
           {editMode && cuts && (
             <>
               <div className="cc-panel" hidden={panel !== "effects"}>
+                {gm1Open ? (
+                  <GiveMinutePanel pid={id} cutKey={JSON.stringify([cuts.evaluation.keep, cuts.evaluation.flags.map((f) => (f ? 1 : 0)).join("")])} onClose={() => setGm1Open(false)} />
+                ) : (
+                  <section className="card gm1-entry">
+                    <div>
+                      <h3>Give me 1 minute</h3>
+                      <p className="small muted">Your 1-minute motivation look for this video: word pops next to your head, giant words behind you,
+                        brown cutaway cards, the countdown timer. The app suggests the whole plan from your words, shows test stills and
+                        renders only after your OK.</p>
+                    </div>
+                    <button className="btn" onClick={() => setGm1Open(true)}>Open “Give me 1 minute”</button>
+                  </section>
+                )}
+                <div hidden={gm1Open}>
                 {<EffectsPanel id={id} cuts={cuts} onCuts={setCuts} time={time} outTime={outTime} toSrc={cutMode ? outToSrc : undefined} toOut={cutMode ? srcToOut : undefined} onSeek={(t) => seek(t, false)}
                   keep={cutMode ? cuts.evaluation.keep : undefined} />}
+                </div>
                     </div>
               <div className="cc-panel" hidden={panel !== "package"}>
           {cutMode && <YoutubePackage id={id} />}

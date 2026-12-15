@@ -269,7 +269,7 @@ def render(src: Path, info: dict, segments: list[list[float]], out: Path, work: 
     script.write_text(graph, encoding="utf-8")
 
     tmp = out.with_suffix(".tmp.mp4")
-    encoder = _encoder()
+    encoder = list(opts.get("encoder") or _encoder())   # "encoder": own quality (the clean cut for Give me 1 minute)
     if opts["reel"]:
         # Reels: unter 30 MB bleiben (Instagram/Metricool). Bitrate passend zur Länge, höchstens 5 Mbit/s.
         # Übernommener Original-Ton kann größer sein (z. B. 320 kbit/s bei DJI) → großzügig einrechnen
