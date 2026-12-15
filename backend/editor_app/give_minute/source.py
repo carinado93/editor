@@ -20,6 +20,7 @@ from ..errors import UserError
 
 CUT_FILE = "schnitt.mp4"
 MAX_SEG_WORDS = 10
+CONNECT = {"and", "but", "because", "so", "or"}
 # near-lossless intermediate, so that the second encoding (with the effects) does not cost visible quality
 ENCODER = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "13", "-profile:v", "high"]
 _I_WORDS = {"i", "i'm", "i've", "i'll", "i'd"}
@@ -42,10 +43,11 @@ def clean(word: str, sentence_start: bool) -> str:
 def cut_words(transcript: dict, flags: list, keep_t: list[tuple[float, float]]) -> list[dict]:
     """[{w, s, e, seg, est}] for the planner: only words that stay, times in the cut video. `seg` groups the words
     into short pieces of text (one idea each): a new piece after . ! ?, at a new transcript segment, at a cut in
-    the middle of the speech, and after at most 10 words (at a comma when there is one)."""
+    the middle of the speech, and at a comma. A piece with more than 10 words is split near its middle, best at a
+    comma or before "and / but / because / so" (never simply after word 10: that tore the hook sentence apart)."""
     tmap = subtitles.TimeMap(keep_t)
     out: list[dict] = []
-    seg, n_in_seg, k = 0, 0, -1
+    n_in_seg, k = 0, -1
     new_sentence = True
     prev_src_e = None
     for si, s in enumerate(transcript.get("segments", [])):
@@ -65,19 +67,41 @@ def cut_words(transcript: dict, flags: list, keep_t: list[tuple[float, float]]) 
             if not txt:
                 continue
             jump = prev_src_e is not None and out and (float(w["s"]) - prev_src_e) - (a - out[-1]["e"]) > 0.25
-            if out and (new_sentence or wi == 0 or n_in_seg >= MAX_SEG_WORDS or (jump and n_in_seg >= 3)
-                        or (out[-1].get("_comma") and n_in_seg >= 5)):
-                seg += 1
+            hard = bool(out) and (new_sentence or wi == 0 or (jump and n_in_seg >= 3))
+            if hard:
                 n_in_seg = 0
             a = max(a, out[-1]["s"] + 0.02) if out else a
-            out.append({"w": txt, "s": round(a, 3), "e": round(max(b, a + 0.05), 3), "seg": seg, "est": False,
-                        "_comma": comma})
+            out.append({"w": txt, "s": round(a, 3), "e": round(max(b, a + 0.05), 3), "seg": 0, "est": False,
+                        "_comma": comma, "_hard": hard})
             n_in_seg += 1
             new_sentence = ends
             prev_src_e = float(w["e"])
+    seg, i = 0, 0
+    while i < len(out):
+        j = i + 1
+        while j < len(out) and not out[j]["_hard"]:
+            j += 1
+        for piece in _pieces(out[i:j]):
+            for w in piece:
+                w["seg"] = seg
+            seg += 1
+        i = j
     for w in out:
         w.pop("_comma", None)
+        w.pop("_hard", None)
     return out
+
+
+def _pieces(ws: list[dict]) -> list[list[dict]]:
+    """One sentence → short pieces of text."""
+    n = len(ws)
+    if n <= MAX_SEG_WORDS:
+        c = [i for i in range(5, n - 2) if ws[i - 1]["_comma"]]            # a comma with enough words on both sides
+        return [ws[:c[0]], *_pieces(ws[c[0]:])] if c else [ws]
+    mid = n / 2
+    c = [i for i in range(3, n - 2) if ws[i - 1]["_comma"] or ws[i]["w"].lower() in CONNECT]
+    i = min(c, key=lambda i: abs(i - mid)) if c else round(mid)
+    return [*_pieces(ws[:i]), *_pieces(ws[i:])]
 
 
 def state(pid: str) -> dict:

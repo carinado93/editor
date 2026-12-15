@@ -420,6 +420,17 @@ def test_long_sentences_are_split_into_short_pieces():
     assert max(sizes) <= source.MAX_SEG_WORDS and len(sizes) >= 3
 
 
+def test_the_hook_sentence_is_not_torn_apart_after_ten_words():
+    # speech recognition gives the hook as ONE sentence of 14 words; the topic must stay "STARTING OVER"
+    t = transcript("Give me one minute and I will change how you feel about starting over. You quit the job.")
+    ws = source.cut_words(t, [False] * 18, [(0.0, 20.0)])
+    first = [w["w"] for w in ws if w["seg"] == 0]
+    second = [w["w"] for w in ws if w["seg"] == 1]
+    assert first == ["give", "me", "one", "minute"] and second[0] == "and" and second[-2:] == ["starting", "over"]
+    p = planner.plan(ws, 20.0, use_llm=False)
+    assert p["topic"] == "STARTING OVER" and p["rows"][0]["type"] == "hook"
+
+
 # ---------------------------------------------------------------- inside a project: plan → stills → her OK → render
 
 def make_video(path: Path, seconds=3, size="320x180"):
