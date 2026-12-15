@@ -20,6 +20,11 @@ The `scripts/` folders contain the real, tested Python renderers from the
 turn them into parameterised effect modules (effect name + params + timing → frames),
 keeping the approved default values.
 
+Her decision 15 Dec 2026: finished and checked app changes (tests green, build OK, flow tried in the browser) go
+straight to `main` and `video-studio` without asking each time; tell her afterwards what is new. Think as an
+independent developer / editor / marketing person: decide usual UX yourself (CapCut-like), ask only what is really hers
+(her words on screen, her face/photos, publishing, deleting).
+
 Studio effects already in the app: `backend/editor_app/fx_studio.py` (group "E" in the effects panel).
 New effects from the skills go there (or fx.py), registered in TYPES + effects.DESCRIBE, with a test frame in
 tests/test_effects.py. Ask Carina before rebuilding or removing anything. Notes in PROGRESS.md are in English.
