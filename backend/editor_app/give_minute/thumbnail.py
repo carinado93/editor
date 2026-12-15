@@ -287,7 +287,8 @@ class _Fit:
         return lo, LW - MARGIN
 
 
-def _block(small: str, mids: list[str], topic: list[str], s1: int, s2: int, s3: int, top: float) -> list[dict]:
+def _block(small: str, mids: list[str], topic: list[str], s1: int, s2: int, s3: int, top: float,
+           centre_mids: bool = False) -> list[dict]:
     """Lines top-down with their baselines (gaps as in her two thumbnails)."""
     out, y = [], top
     if small:
@@ -310,6 +311,15 @@ def _block(small: str, mids: list[str], topic: list[str], s1: int, s2: int, s3: 
     for ln in out:
         l, t, r, b = _ink(ln["text"], ln["font"], ln["size"])
         ln["ink"] = (l, ln["base"] + t, r, ln["base"] + b)
+        ln["dx"] = 0.0
+    mid = [ln for ln in out if ln["kind"] == "middle"]
+    if centre_mids and len(mid) > 1:
+        # text on the right (her Anxiety thumbnail): the brown lines are centred to each other
+        widest = max(ln["ink"][2] - ln["ink"][0] for ln in mid)
+        for ln in mid:
+            l, t, r, b = ln["ink"]
+            ln["dx"] = (widest - (r - l)) / 2
+            ln["ink"] = (l + ln["dx"], t, r + ln["dx"], b)
     return out
 
 
@@ -340,14 +350,14 @@ def layout(o: Options, person: np.ndarray, side: str) -> tuple[list[dict], float
         cand = None
         for sp in splits:
             if not sp:
-                lines = _block(small, mids, [], s1, s2, 0, top)
+                lines = _block(small, mids, [], s1, s2, 0, top, side == "right")
                 cand = (0, lines) if lines else None
                 break
             lo, hi = TOPIC_MIN, int(TOPIC_MAX * max(o.size, 0.6))
             got = None
             while lo <= hi:                      # largest topic size that fits
                 mid = (lo + hi) // 2
-                lines = _block(small, mids, sp, s1, s2, mid, top)
+                lines = _block(small, mids, sp, s1, s2, mid, top, side == "right")
                 _x, ok, per = _place(lines, fit)
                 topic_ok = all(p for p, ln in zip(per, lines) if ln["kind"] == "topic") and \
                     max(ln["ink"][3] for ln in lines) <= BOTTOM
@@ -365,7 +375,7 @@ def layout(o: Options, person: np.ndarray, side: str) -> tuple[list[dict], float
             break
     if best is None:
         sp = splits[-1]
-        lines = _block(small, mids, sp, int(SMALL * 0.5), int(MIDDLE * 0.5), TOPIC_MIN if sp else 0, top)
+        lines = _block(small, mids, sp, int(SMALL * 0.5), int(MIDDLE * 0.5), TOPIC_MIN if sp else 0, top, side == "right")
         if not lines:
             return [], MARGIN, warnings
         x, ok, _ = _place(lines, fit)
@@ -488,7 +498,7 @@ def compose(photo: Image.Image, opts: Options | dict | None = None, face: list[f
         sp = draw.text_sprite(ln["text"], ln["font"], size, draw.COLORS[ln["color"]], 0,
                               glow if ln["color"] == "brown" else 0)
         asc = draw.font(ln["font"], size).getmetrics()[0]
-        draw.blend(out, sp.a, x * U - sp.ox, ln["base"] * U - asc - sp.oy)
+        draw.blend(out, sp.a, (x + ln.get("dx", 0.0)) * U - sp.ox, ln["base"] * U - asc - sp.oy)
         l, t, r, b = ln["ink"]
         shown.append({"kind": ln["kind"], "text": ln["text"], "size": ln["size"],
                       "box": [int(x + l), int(t), int(round(x + r)), int(round(b))]})
