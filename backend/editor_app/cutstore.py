@@ -208,22 +208,32 @@ def view(pid: str, cutlist: dict | None = None) -> dict:
     if cutlist is None:
         cl = _migrate_to_effects(pid, cl)
     ev = cuts.evaluate(t, cl)
-    public = {k: v for k, v in cl.items() if k not in ("history", "fx_versions", "_ts", "silences")}
+    public = {k: v for k, v in cl.items() if k not in ("history", "redo", "fx_versions", "_ts", "silences")}
     public.setdefault("buzzwords", [])
     public.setdefault("overlays", [])
     defaults = REEL_RENDER_DEFAULTS if cl["settings"].get("no_cuts") else RENDER_DEFAULTS
     public["render_options"] = {**defaults, **cl.get("render_options", {})}
-    return {"cutlist": public, "evaluation": ev, "can_undo": bool(cl.get("history"))}
+    return {"cutlist": public, "evaluation": ev, "can_undo": bool(cl.get("history")),
+            "can_redo": bool(cl.get("redo")), "undo_depth": len(cl.get("history") or [])}
+
+
+_NO_SNAPSHOT = ("history", "redo", "fx_versions", "silences")   # not part of an undo/redo step
+
+
+def _snapshot(cl: dict) -> dict:
+    snap = {k: copy.deepcopy(v) for k, v in cl.items() if k not in _NO_SNAPSHOT}
+    snap["_ts"] = time.time()
+    return snap
 
 
 def _change(pid: str, fn) -> dict:
     with _lock:
         cl = load(pid)
-        snapshot = {k: copy.deepcopy(v) for k, v in cl.items() if k not in ("history", "fx_versions", "silences")}
-        snapshot["_ts"] = time.time()
+        snapshot = _snapshot(cl)
         fn(cl)
         cl.setdefault("history", []).append(snapshot)
         cl["history"] = cl["history"][-MAX_UNDO:]
+        cl["redo"] = []   # a new step: the undone steps can no longer be redone
         _save(pid, cl)
         return view(pid, cl)
 
@@ -332,20 +342,71 @@ def reset(pid: str) -> dict:
     return _change(pid, fn)
 
 
-def undo(pid: str) -> dict:
+def _step(pid: str, back: bool) -> dict:
+    """One step back (undo) or forward again (redo). The state we leave goes onto the other stack."""
     with _lock:
         cl = load(pid)
-        hist = cl.get("history", [])
-        if not hist:
-            raise UserError("There is nothing to undo.")
-        prev = hist.pop()
-        prev["history"] = hist
-        prev["fx_versions"] = cl.get("fx_versions", [])   # Versionen gehen beim Rückgängigmachen nicht verloren
-        prev["silences"] = cl.get("silences")             # Messung am Ton, kein Bearbeitungsschritt
-        prev["silences_v"] = cl.get("silences_v")
-        prev.pop("_ts", None)
-        _save(pid, prev)
-        return view(pid, prev)
+        hist, redo_ = list(cl.get("history") or []), list(cl.get("redo") or [])
+        src, dst = (hist, redo_) if back else (redo_, hist)
+        if not src:
+            raise UserError("There is nothing to undo." if back else "There is nothing to redo.")
+        state = src.pop()
+        dst.append(_snapshot(cl))
+        state["history"] = hist[-MAX_UNDO:]
+        state["redo"] = redo_[-MAX_UNDO:]
+        state["fx_versions"] = cl.get("fx_versions", [])   # Versionen gehen beim Rückgängigmachen nicht verloren
+        state["silences"] = cl.get("silences")             # Messung am Ton, kein Bearbeitungsschritt
+        state["silences_v"] = cl.get("silences_v")
+        state.pop("_ts", None)
+        _save(pid, state)
+        return view(pid, state)
+
+
+def undo(pid: str) -> dict:
+    return _step(pid, back=True)
+
+
+def redo(pid: str) -> dict:
+    """Redo the step that was undone last (Ctrl+Shift+Z). Any new change empties the redo list."""
+    return _step(pid, back=False)
+
+
+def restore_range(pid: str, a: float, b: float) -> dict:
+    """Bring back one automatically removed part of the timeline (original time a–b) in ONE undo step:
+    the suggestions (slip, filler, looking away) and hand-deleted words in it are kept again, and the pauses /
+    sounds in it stay as they are. Her own time cuts are not touched (those are changed with set_time_cuts)."""
+    t = _transcript(pid)
+    words = cuts.flat_words(t)
+    a, b = sorted((float(a), float(b)))
+
+    def fn(cl):
+        changed = False
+        flags = cuts.evaluate(t, cl)["flags"]
+        idx = {k for k, w in enumerate(words)
+               if flags[k] not in (None, "zeit") and a - 0.02 <= (w["s"] + w["e"]) / 2 <= b + 0.02}
+        keep, man_cut = set(cl["manual"]["keep"]), set(cl["manual"]["cut"])
+        for d in cl["detections"]:
+            rng = set(range(d["start"], d["end"]))
+            if d["active"] and rng & idx:
+                d["active"] = False
+                cl.setdefault("overrides", {})[d["id"]] = False
+                keep -= rng              # earlier single-word "keep" marks in it are no longer needed
+                changed = True
+        for k in idx & man_cut:
+            man_cut.discard(k)
+            keep.add(k)
+            changed = True
+        cl["manual"] = {"keep": sorted(keep), "cut": sorted(man_cut)}
+        pk = set(cl.get("pause_keep", []))
+        for p in cuts.evaluate(t, cl)["pauses"]:   # evaluated again: pauses between the words that just came back
+            if not p["kept"] and p["start"] < b - 0.005 and p["end"] > a + 0.005 and p["after"] not in pk:
+                pk.add(p["after"])
+                changed = True
+        cl["pause_keep"] = sorted(pk)
+        if not changed:
+            raise UserError("This bit before the first or after the last word can't be brought back on its own. "
+                            "To keep it, choose the pace \"keep all pauses\" in the cut settings.")
+    return _change(pid, fn)
 
 
 def remap_words(pid: str, old_to_new: list[int]) -> None:
@@ -364,6 +425,7 @@ def remap_words(pid: str, old_to_new: list[int]) -> None:
         cl["buzzwords"] = [dict(b, start=m(b["start"]), end=m(b["end"] - 1) + 1) for b in cl.get("buzzwords", [])]
         cl["overrides"] = {}
         cl["history"] = []
+        cl["redo"] = []
         _save(pid, cl)
 
 

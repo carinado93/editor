@@ -530,3 +530,41 @@ All drawn from scratch in Carina's colours/fonts – no CapCut assets (templates
   format (only as planner example). The Claude planner path is tested with a fake answer only (no key here).
 - Open for Carina: frame-0 text vs fade-in; thumbnail from a video frame is only a fallback (her photo is better);
   face-box calibration comes from one video; `scipy` (music) is used via pymatting, not listed in pyproject.
+
+### 2026-12-15 – Cut timeline rebuilt like the CapCut desktop timeline (branch `capcut-timeline`, not merged)
+- Her complaint: the thin bar + "Marked part" row with eight nudge buttons was "super not user friendly"; she wants it
+  as in CapCut. `frontend/src/CutTimeline.tsx` is rewritten, helpers in `frontend/src/timelineApi.ts`, styles are a new
+  block `.cct-*` at the end of `styles.css` (the old `.ctl-*` rules are unused now, left in place for a clean merge).
+- Dark panel, icon toolbar (undo, redo, split, delete left, delete right, delete; tooltips name the shortcut), time
+  ruler, white playhead with handle (click / drag on ruler or track scrubs the player), tall clip track with filmstrip
+  and waveform, zoom − / slider / + / fit at the right (up to 1 px = 1 ms, Ctrl+wheel zooms at the mouse, wheel scrolls
+  sideways, the track follows the playhead while playing).
+- The video is shown as clips. Split at the playhead (button, Ctrl+B), click = select, Del / Backspace = remove,
+  Q / W = remove left / right of the playhead inside the clip, drag a clip edge = trim (player shows the frame at the
+  edge, tooltip with m:ss.mmm). A selected edge gets a compact readout (type a time, ← → = one frame); the row of
+  nudge buttons is gone. Arrow keys step the video one frame otherwise (Shift = 10). Space is still handled by
+  ProjectView. Shortcuts do nothing while a text field has the focus; a click outside the timeline drops its selection.
+- Two views (switch "All | Result", remembered in localStorage): "All" = original time axis, removed parts stay as
+  dimmed, striped pieces in their reason colour (`.rm-*`); click one → "Bring back" (button, Enter). "Result" = removed
+  parts collapsed, the track is the finished video; split / delete / trim work there too (time mapping via `keep`).
+- Everything she removes is still `time_cuts` (original time, `PUT /cuts/time`), so the "Cut by time" box and the
+  transcript stay in sync. A clip edge can be dragged outwards only into one of her own cuts (that cut gets shorter);
+  an automatic cut is brought back as a whole.
+- Splits live only in the timeline (not saved, gone after a reload); they are undo / redo steps in the right order
+  together with the engine's steps (`undo_depth` in the cut view tells which came last).
+- Backend: `cutstore.redo` + `POST /cuts/redo` (redo stack next to the history, emptied by any new step; the view has
+  `can_redo`, `undo_depth`). `cutstore.restore_range` + `POST /cuts/restore-range` brings back one automatic part in
+  ONE undo step (switches the suggestion off, keeps hand-deleted words and the pauses in it); the trimmed start / end
+  of the recording cannot be brought back this way (message points to the pace "keep all pauses").
+  New `editor_app/filmstrip.py`: `GET /timeline/filmstrip` (answers at once, sprite `cache/filmstrip.jpg` is made in a
+  background thread from the 720p preview, key frames only, max. 900 tiles, 72 px high), `GET /timeline/filmstrip.jpg`,
+  `GET /timeline/waveform` (peaks of `ton.wav`, 100 per second, base64, cached in `cache/waveform.json`).
+  Tests: `tests/test_timeline_capcut.py`.
+- `ProjectView.tsx`: only the `<CutTimeline …>` mount changed (it now gets `id`, all `removed` parts, `run`, the effect
+  blocks as `fx` instead of children).
+- Different from CapCut: one video track only, clips cannot be moved or reordered (dragging on the track scrubs);
+  no snapping, no select-tool menu, no multi-selection; the filmstrip has one picture per second (per `step` for
+  long videos), so at high zoom neighbouring tiles repeat.
+- Checked in Chromium (Playwright) with a synthetic project and a 1280-wide copy of her "Starting over" clip.
+  Not checked: a long recording (30 min+) for speed, Windows, a touch screen.
+- `frontend/dist` is rebuilt on this branch; after merging with other frontend branches it must be built again.

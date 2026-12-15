@@ -351,6 +351,44 @@ def cut_undo(pid: str):
     return cutstore.undo(pid)
 
 
+# ---------- CapCut-style timeline: redo, restore an automatic cut, filmstrip, waveform ----------
+@app.post("/api/projects/{pid}/cuts/redo")
+def cut_redo(pid: str):
+    return cutstore.redo(pid)
+
+
+class RestoreRangeBody(BaseModel):
+    a: float
+    b: float
+
+
+@app.post("/api/projects/{pid}/cuts/restore-range")
+def cut_restore_range(pid: str, body: RestoreRangeBody):
+    return cutstore.restore_range(pid, body.a, body.b)
+
+
+@app.get("/api/projects/{pid}/timeline/filmstrip")
+def timeline_filmstrip(pid: str):
+    """Thumbnails for the clip track. Answers at once; the picture is made in the background (status "working")."""
+    from . import filmstrip
+    return filmstrip.status(pid)
+
+
+@app.get("/api/projects/{pid}/timeline/filmstrip.jpg")
+def timeline_filmstrip_image(pid: str):
+    from . import filmstrip
+    f = filmstrip.image(pid)
+    if not f.exists():
+        raise HTTPException(404, "The filmstrip is not ready yet.")
+    return FileResponse(f, media_type="image/jpeg", headers={"Cache-Control": "max-age=86400"})
+
+
+@app.get("/api/projects/{pid}/timeline/waveform")
+def timeline_waveform(pid: str):
+    from . import filmstrip
+    return filmstrip.waveform(pid)
+
+
 @app.put("/api/projects/{pid}/cuts/render-options")
 def render_options(pid: str, body: RenderOptionsBody):
     return cutstore.set_render_options(pid, {k: v for k, v in body.model_dump().items() if v is not None})
