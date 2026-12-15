@@ -392,7 +392,9 @@ export interface Gm1Project {
     too_long?: boolean; other_effects?: number };
   based_on: { sig: string; cuts: number; duration: number; made: number } | null;
   combined: string[]; not_combined: string[];
-  plan: { rows: Gm1Row[]; source: string; notes: string[]; topic: string; checks: string[]; menu: { type: string; variant: string; label: string }[] } | null;
+  plan: { rows: Gm1Row[]; source: string; notes: string[]; topic: string; checks: string[];
+    /** why Claude was (not) used: code = no_key | auth | billing | network | timeout | unreadable | too_few | build | cut | … */
+    llm?: { asked: boolean; ok: boolean; code: string; reason: string; attempts: number; filled: number } | null; menu: { type: string; variant: string; label: string }[] } | null;
   stills: { tile: string; frames: { t: number; file: string }[]; missing_masks: number; made: number } | null;
   result: { video: string; checks: { name: string; ok: boolean; value: string }[]; missing_masks: number;
     sound: { file: string; mode: string; sounds: number; per_minute: number } | null } | null;

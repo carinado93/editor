@@ -95,12 +95,30 @@ export function GiveMinutePanel({ pid, cutKey, onClose }: { pid: string; cutKey:
         )}
         {plan && (
           <>
-            <div className={`banner small ${plan.source === "claude" ? "" : "gm1-warn"}`}>
-              {plan.source === "claude"
-                ? "This plan was written by Claude from your words, using your two approved videos as examples."
-                : "This plan was made by the built-in rules – Claude was not used. It is simpler, so please check every row."}
-              {" "}Word times come from this project's transcript.
-            </div>
+            {plan.source === "claude" ? (
+              <div className="banner small">
+                This plan was written by Claude from your words, using your two approved videos as examples. Word times come from this project's transcript.
+              </div>
+            ) : (
+              <div className="banner small gm1-warn gm1-llm">
+                <b>Claude was not used for this plan.</b>{" "}
+                {plan.llm?.reason
+                  ? <>Reason: {plan.llm.reason}{plan.llm.attempts > 1 ? ` (tried ${plan.llm.attempts} times)` : ""}</>
+                  : plan.llm?.code === "off" ? "It was switched off for this plan." : "The reason was not recorded (this plan is from an older version of the app)."}
+                {" "}So the built-in rules made it – it is simpler, please check every row.
+                <div className="row-buttons" style={{ marginTop: 6 }}>
+                  {(plan.llm?.code === "auth" || plan.llm?.code === "no_key" || plan.llm?.code === "permission") &&
+                    <a className="btn small-btn" href="#/einstellungen">Open Settings (Claude key)</a>}
+                  {plan.llm?.code === "billing" &&
+                    <a className="btn small-btn" href="https://console.anthropic.com/settings/billing" target="_blank" rel="noreferrer">Top up on console.anthropic.com</a>}
+                  <button className="btn ghost small-btn" disabled={running || stale && !src.ready}
+                    title="Makes a new plan and asks Claude again. Your changes to the current plan are replaced."
+                    onClick={() => { if (confirm("Ask Claude again? Your changes to the current plan are replaced.")) void act(() => api.gm1Job(sid, "plan")); }}>
+                    Try again with Claude
+                  </button>
+                </div>
+              </div>
+            )}
             {plan.notes.filter((n) => !n.startsWith("This plan was made by the built-in rules")).map((n, i) => <p key={i} className="small muted">ℹ {n}</p>)}
             {plan.checks.map((n, i) => <p key={i} className="small gm1-check">⚠ {n}</p>)}
             <div className="gm1-table-wrap">
