@@ -140,6 +140,8 @@ def finish(rows: list[dict], words: list[dict], duration: float, hook: dict | No
         r["t0"] = round(0.0 if i == 0 else min(start(r), duration - 0.3), 2)
         # stop: the row stays until the next one starts (her readability rule), never shorter than its words + a moment
         r["t1"] = round(start(nxt) if nxt else duration + 0.05, 2)
+        if dt > 0 and nxt:                     # moved later by her: it still shows all of its words
+            r["t1"] = round(min(duration + 0.05, max(r["t1"], words[r["w1"]]["e"] + dt + 0.3)), 2)
         if r["t1"] < r["t0"] + 0.3:            # she moved this row behind the start of the next one
             r["t1"] = round(min(duration + 0.05, r["t0"] + max(MIN_ROW, words[r["w1"]]["e"] - words[r["w0"]]["s"] + 0.4)), 2)
         if r.get("end") is not None and r["type"] != "hook":      # her own stop time
@@ -218,7 +220,7 @@ def verify(rows: list[dict], words: list[dict], duration: float) -> list[list[st
         if late:
             probs.append("Appears long after it is spoken: " + ", ".join(dict.fromkeys(late)))
         if any(it["t0"] < r["t0"] - 0.06 or it["t0"] > r["t1"] for it in r["items"] if it["type"] != "punch"):
-            probs.append("Its pictures lie outside its start and stop time")
+            probs.append("Some of its words fall outside its start and stop time – set a later stop, or snap to the words")
         if r["t1"] - r["t0"] < 0.8:
             probs.append(f"Visible for only {r['t1'] - r['t0']:.1f} s – hard to read")
         nxt = next((x for x in live if x["w0"] > r["w0"]), None)

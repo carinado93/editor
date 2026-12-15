@@ -1082,7 +1082,9 @@ def test_her_own_start_and_stop_move_the_words_with_the_row_and_snap_brings_them
     r2 = v2["plan"]["rows"][i]
     assert r2["t0"] == pytest.approx(r["t0"] + 0.5, abs=0.011) and r2["moved"] and r2["spoken_t0"] == r["spoken_t0"]
     assert all(x["t"] == pytest.approx(before[x["text"]] + 0.5, abs=0.02) for x in r2["screen"])   # same rhythm
-    assert r2["t1"] == nxt["t0"] and any("Moved by you" in f for f in r2["flags"])
+    # it stays until the next row starts, but never loses its own last words
+    assert r2["t1"] == pytest.approx(max(nxt["t0"], r["spoken_t1"] + 0.5 + 0.3), abs=0.011) and any("Moved by you" in f for f in r2["flags"])
+    assert not any("outside its start" in f for f in r2["flags"])
     assert v2["plan"]["rows"][i - 1]["t1"] == r2["t0"] if i > 1 else True   # the row before stays until this one starts
     assert not v2["approved"] and PREVIEW_ASKED[-1] == pytest.approx(r2["t0"], abs=0.02)
     pv = v2["preview"]

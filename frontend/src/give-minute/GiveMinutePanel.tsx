@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type Gm1Project, type Gm1Row } from "../api";
 import { gm1Bus, useGm1Bus } from "./bus";
+import { TimeRange } from "../TimeRange";
 
 const SOUND: [string, string, string][] = [
   ["none", "No sound added", "Your original sound stays exactly as it is."],
@@ -36,6 +37,16 @@ export function GiveMinutePanel({ pid, cutKey, onClose }: { pid: string; cutKey:
     if (pv && !pv.complete && !pv.working && !pv.error && !running) void api.gm1Preview(sid).then(setSt).catch(() => {});
   }, [sid, !!pv, pv?.complete, pv?.working, running]);
   useEffect(() => () => gm1Bus.reset(), []);
+  // her own start / stop of a row (typed, "← now", nudged, or dragged on the strip under the player)
+  const rowTime = (rid: string, body: { start?: number; end?: number; snap?: boolean }) => {
+    setErr(null);
+    api.gm1RowTime(sid, rid, body).then((v) => {
+      setSt(v);
+      const r = v.plan?.rows.find((x) => x.id === rid);
+      if (r) gm1Bus.seek(body.end !== undefined && body.start === undefined ? r.still_t : Math.min(r.still_t, r.t0 + 0.6), false);
+    }).catch((e) => setErr((e as Error).message));
+  };
+  useEffect(() => { gm1Bus.onRowTime(rowTime); return () => gm1Bus.onRowTime(null); });
 
   if (!st) return <section className="card gm1"><button className="link" onClick={onClose}>← Back to the effects</button><p className="small">{err ?? "Loading …"}</p></section>;
   const act = async (fn: () => Promise<Gm1Project>) => {
@@ -133,12 +144,13 @@ export function GiveMinutePanel({ pid, cutKey, onClose }: { pid: string; cutKey:
             {plan.checks.map((n, i) => <p key={i} className="small gm1-check">⚠ {n}</p>)}
             <div className="gm1-table-wrap">
               <table className="gm1-table">
-                <thead><tr><th>Time</th><th>You say</th><th>Effect</th><th>Text on screen</th><th>Why</th><th /></tr></thead>
+                <thead><tr><th>Start – stop</th><th>You say</th><th>Effect</th><th>Text on screen</th><th>Why</th><th /></tr></thead>
                 <tbody>
                   {plan.rows.map((r) => (
                     <PlanRow key={r.id} r={r} open={open === r.id} busy={locked} menu={plan.menu}
                       now={!stale && r.status !== "deleted" && bus.time >= r.t0 && bus.time < r.t1}
                       onPlay={stale ? undefined : () => gm1Bus.seek(r.t0, true, r.t1)}
+                      time={bus.time} onTime={(body) => rowTime(r.id, body)}
                       onOpen={() => setOpen(open === r.id ? null : r.id)}
                       onAct={(action, type, variant) => {
                         setOpen(null);
@@ -269,22 +281,38 @@ export function GiveMinutePanel({ pid, cutKey, onClose }: { pid: string; cutKey:
   );
 }
 
-function PlanRow({ r, open, busy, menu, now, onPlay, onOpen, onAct }: {
+function PlanRow({ r, open, busy, menu, now, time: playhead, onPlay, onOpen, onAct, onTime }: {
   r: Gm1Row; open: boolean; busy: boolean; menu: { type: string; variant: string; label: string }[];
-  now: boolean; onPlay?: () => void; onOpen: () => void; onAct: (action: string, type?: string, variant?: string) => void;
+  now: boolean; time: number; onPlay?: () => void; onOpen: () => void; onAct: (action: string, type?: string, variant?: string) => void;
+  onTime: (body: { start?: number; end?: number; snap?: boolean }) => void;
 }) {
   const hook = r.type === "hook";
+  const warn = (r.flags ?? []).filter((f) => !f.startsWith("Moved by you"));
+  const parts = r.screen ?? [];
+  // TimeRange hands back (start, end); a moved start keeps her own stop at the same length, else the stop follows the rule
+  const change = (a: number, b: number) => {
+    const sa = Math.abs(a - r.t0) > 0.06, sb = Math.abs((b - a) - (r.t1 - r.t0)) > 0.06;
+    if (sa) onTime(r.end_set ? { start: a, end: a + (r.t1 - r.t0) } : { start: a });
+    else if (sb) onTime({ end: b });
+  };
   const deleted = r.status === "deleted";
   return (
     <>
       <tr className={`gm1-row ${r.status} ${now ? "now" : ""}`}>
         <td className="gm1-time">
           {onPlay && !deleted && <button className="gm1-play" title="Play just this row in the preview on the left" aria-label={`Play the row at ${time(r.t0)}`} onClick={onPlay}>▶</button>}
-          {time(r.t0)}
+          {time(r.t0)}<span className="gm1-stop"> – {time(r.t1)}</span>
+          {warn.length > 0 && !deleted && <span className="gm1-flag" title={warn.join("\n")}> ⚠</span>}
         </td>
         <td data-l="You say">{r.spoken}</td>
         <td data-l="Effect"><b>{r.effect}</b>{r.alts.length > 0 && !deleted && <span className="gm1-alt-n" title="Other ideas for this spot"> · {r.alts.length} other ideas</span>}</td>
-        <td className="gm1-text" data-l="On screen">{deleted ? "–" : r.text}</td>
+        <td className="gm1-text" data-l="On screen">
+          {deleted ? "–" : parts.length === 0 ? r.text : parts.map((p, i) => (
+            <span key={i}>{i > 0 && <span className="muted"> · </span>}
+              {p.big ? <b className="gm1-big" title="The giant / emphasised word of this row">{p.text}</b> : p.text}</span>
+          ))}
+          {!deleted && parts.some((p) => p.big) && <span className="gm1-big-note"> (dark = the giant word)</span>}
+        </td>
         <td className="muted" data-l="Why">{r.why}</td>
         <td className="gm1-actions">
           {deleted ? <button className="link" disabled={busy} onClick={() => onAct("restore")}>Bring back</button> : (
@@ -297,6 +325,29 @@ function PlanRow({ r, open, busy, menu, now, onPlay, onOpen, onAct }: {
           )}
         </td>
       </tr>
+      {!deleted && (
+        <tr className={`gm1-times ${now ? "now" : ""}`}>
+          <td />
+          <td colSpan={5}>
+            {hook ? <span className="small muted">The hook starts with the video and stays until your next sentence – its times are fixed.</span> : (
+              <>
+                <TimeRange start={r.t0} end={r.t1} now={playhead} disabled={busy} onChange={change} />
+                <span className="gm1-nudge small" title="Move the start a little earlier / later">
+                  <button className="link" disabled={busy} aria-label="Start 0.1 seconds earlier" onClick={() => change(Math.max(0, r.t0 - 0.1), 0)}>−0.1 s</button>
+                  <button className="link" disabled={busy} aria-label="Start 0.1 seconds later" onClick={() => change(r.t0 + 0.1, 0)}>+0.1 s</button>
+                </span>
+                {r.moved || r.end_set ? (
+                  <span className="small gm1-moved">
+                    {r.moved ? `You moved the start (your words are spoken at ${time(r.spoken_t0)}).` : "You set your own stop time."}{" "}
+                    <button className="link" disabled={busy} title="Start exactly when the first word is spoken again; the stop time follows the rule again" onClick={() => onTime({ snap: true })}>↺ snap to the words</button>
+                  </span>
+                ) : <span className="small muted gm1-onwords" title="Each word appears when you say it. The row stays until the next one starts.">✓ on your words</span>}
+              </>
+            )}
+            {warn.map((f, i) => <div key={i} className="small gm1-check">⚠ {f}</div>)}
+          </td>
+        </tr>
+      )}
       {open && !deleted && (
         <tr className="gm1-swap">
           <td />

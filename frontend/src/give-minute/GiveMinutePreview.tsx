@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { gm1Bus, useGm1Bus } from "./bus";
 
+const fine = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, "0")}`;
+interface Drag { id: string; mode: "move" | "start" | "end"; x0: number; w: number; a0: number; b0: number; t0: number; t1: number; moved: boolean }
 const clock = (t: number) => `${Math.floor(t / 60)}:${Math.floor(t % 60).toString().padStart(2, "0")}`;
 const COLOR: Record<string, string> = {
   hook: "#5b3f8c", cutaway: "#4a3728", giant_behind: "#7a5cb0", blur_push: "#8d7aa8", smash: "#a8456b", stamp: "#a8456b",
@@ -20,6 +22,9 @@ export function GiveMinutePreview({ pid }: { pid: string }) {
   const [now, setNow] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [stillOk, setStillOk] = useState<string | null>(null);
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const [hoverEdge, setHoverEdge] = useState<string | null>(null);
+  const dragged = useRef(false);
   const pv = st?.preview ?? null;
   const plan = st?.plan ?? null;
   const dur = pv?.duration ?? 0;
@@ -32,7 +37,8 @@ export function GiveMinutePreview({ pid }: { pid: string }) {
     if (!pv?.file || pv.file === file) return;
     const v = video.current;
     if (file && v && !v.paused && !pv.complete && !(win && win.shown)) return;
-    if (v && file) resume.current = { t: v.currentTime, play: !v.paused };
+    // keep the place (a jump that is still waiting for the last file wins over the playhead of a file that is loading)
+    if (v && file && !(resume.current && v.readyState < 1)) resume.current = { t: v.currentTime, play: !v.paused };
     setFile(pv.file);
   }, [pv?.file, pv?.complete, win?.shown, file]);
   useEffect(() => { if (!pv?.file) setFile(null); }, [pv?.file]);
@@ -75,6 +81,7 @@ export function GiveMinutePreview({ pid }: { pid: string }) {
   const stillUrl = win ? api.gm1Frame(pid, Math.round(now * 20) / 20, win.key) : null;
   const showStill = outdated && !playing && !!stillUrl;
   const left = pv.total - pv.done;
+  const locked = st.job?.status === "running" || st.job?.status === "waiting";
   const jump = (t: number) => { until.current = null; gm1Bus.seek(Math.max(0, Math.min(dur - 0.05, t)), false); };
 
   return (
@@ -95,17 +102,65 @@ export function GiveMinutePreview({ pid }: { pid: string }) {
           </div>
         )}
       </div>
-      <div className="gm1-pv-strip" title="Your plan: one block per row. Click to jump there."
-        onClick={(e) => { const b = e.currentTarget.getBoundingClientRect(); jump(((e.clientX - b.left) / b.width) * dur); }}>
-        {plan.rows.map((r) => (
-          <i key={r.id} className={`gm1-pv-row ${r.status} ${row?.id === r.id ? "now" : ""}`} title={`${clock(r.t0)} · ${r.effect}`}
-            style={{ left: `${(r.t0 / dur) * 100}%`, width: `${Math.max(0.4, ((r.t1 - r.t0) / dur) * 100)}%`, background: COLOR[r.type] ?? "#9b8cb8" }} />
-        ))}
+      <div className="gm1-pv-stripwrap">
+      {drag?.moved && <span className="gm1-pv-tip" style={{ left: `${(((drag.t0 + drag.t1) / 2) / dur) * 100}%` }}>{fine(drag.t0)} – {fine(drag.t1)}</span>}
+      <div className="gm1-pv-strip" title="Your plan: one block per row. Click to jump there. Drag a block to move it, drag its edge to change start or stop."
+        onClick={(e) => {
+          if (dragged.current) { dragged.current = false; return; }
+          const b = e.currentTarget.getBoundingClientRect(); jump(((e.clientX - b.left) / b.width) * dur);
+        }}>
+        {plan.rows.map((r) => {
+          const fixed = r.type === "hook" || r.status === "deleted" || locked;
+          const d = drag?.id === r.id && drag.moved ? drag : null;
+          const a = d ? d.t0 : r.t0, b = d ? d.t1 : r.t1;
+          const edge = (e: React.PointerEvent<HTMLElement>): Drag["mode"] => {
+            const box = e.currentTarget.getBoundingClientRect();
+            if (box.width < 12) return "move";
+            const z = Math.min(6, box.width / 3);
+            return e.clientX - box.left < z ? "start" : box.right - e.clientX < z ? "end" : "move";
+          };
+          return (
+            <i key={r.id} className={`gm1-pv-row ${r.status} ${fixed ? "fixed" : ""} ${row?.id === r.id ? "now" : ""} ${d ? "drag" : ""} ${hoverEdge === r.id && !d ? "edge" : ""}`}
+              title={`${fine(r.t0)} – ${fine(r.t1)} · ${r.effect}`}
+              style={{ left: `${(a / dur) * 100}%`, width: `${Math.max(0.4, ((b - a) / dur) * 100)}%`, background: COLOR[r.type] ?? "#9b8cb8" }}
+              onPointerDown={fixed ? undefined : (e) => {
+                if (e.button !== 0) return;
+                const strip = e.currentTarget.parentElement!.getBoundingClientRect();
+                e.currentTarget.setPointerCapture(e.pointerId);
+                setDrag({ id: r.id, mode: edge(e), x0: e.clientX, w: strip.width, a0: r.t0, b0: r.t1, t0: r.t0, t1: r.t1, moved: false });
+              }}
+              onPointerMove={fixed ? undefined : (e) => {
+                if (!drag || drag.id !== r.id) { setHoverEdge(edge(e) === "move" ? null : r.id); return; }
+                const dx = e.clientX - drag.x0;
+                if (!drag.moved && Math.abs(dx) < 4) return;
+                const dt = (dx / drag.w) * dur, len = drag.b0 - drag.a0;
+                let t0 = drag.a0, t1 = drag.b0;
+                if (drag.mode === "move") { t0 = Math.max(0, Math.min(dur - 0.3, drag.a0 + dt)); t1 = Math.min(dur, t0 + len); }
+                else if (drag.mode === "start") t0 = Math.max(0, Math.min(drag.b0 - 0.3, drag.a0 + dt));
+                else t1 = Math.max(drag.a0 + 0.3, Math.min(dur, drag.b0 + dt));
+                setDrag({ ...drag, t0: Math.round(t0 * 20) / 20, t1: Math.round(t1 * 20) / 20, moved: true });
+              }}
+              onPointerLeave={() => setHoverEdge(null)}
+              onPointerUp={fixed ? undefined : () => {
+                if (drag?.moved) {
+                  dragged.current = true;
+                  window.setTimeout(() => { dragged.current = false; }, 50);
+                  // moved as a whole: her own stop keeps its length, else the stop follows the rule; an edge sets start or stop
+                  gm1Bus.rowTime(r.id, drag.mode === "end" ? { end: drag.t1 }
+                    : drag.mode === "start" ? { start: drag.t0, end: drag.b0 }
+                      : r.end_set ? { start: drag.t0, end: drag.t1 } : { start: drag.t0 });
+                }
+                setDrag(null);
+              }}
+              onPointerCancel={() => setDrag(null)} />
+          );
+        })}
         {pv.windows.filter((w) => !w.shown).map((w) => (
           <i key={w.t0} className={`gm1-pv-old ${pv.now !== null && pv.windows[pv.now ?? -1] === w ? "working" : ""}`}
             style={{ left: `${(w.t0 / dur) * 100}%`, width: `${((w.t1 - w.t0) / dur) * 100}%` }} />
         ))}
         <i className="gm1-pv-head" style={{ left: `${(now / Math.max(0.1, dur)) * 100}%` }} />
+      </div>
       </div>
       <div className="gm1-pv-line small">
         <span className="muted">{clock(now)} / {clock(dur)}{row ? <> · <b>{row.effect}</b></> : null}</span>
@@ -115,7 +170,7 @@ export function GiveMinutePreview({ pid }: { pid: string }) {
               : <span className="gm1-ok">✓ Preview shows the current plan</span>}
       </div>
       <p className="small muted">Preview: your cut video with the plan's effects, small ({pv.width}×{pv.height}) and a little rougher around your hair than
-        the finished video. Hatched parts of the bar are not updated yet. The full-size video is only rendered after your OK.</p>
+        the finished video. Hatched parts of the bar are not updated yet. Drag a block on the bar to move a row, drag its edge to change start or stop. The full-size video is only rendered after your OK.</p>
     </div>
   );
 }

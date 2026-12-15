@@ -34,13 +34,13 @@ function TimeBox({ value, onChange }: { value: number; onChange: (v: number) => 
 }
 
 /** Von–bis bearbeiten: eintippen (z. B. 1:23.4) oder die aktuelle Videoposition übernehmen. */
-export function TimeRange({ start, end, now, onChange, onSeek }: {
+export function TimeRange({ start, end, now, onChange, onSeek, disabled }: {
   start: number; end: number; now: number;
-  onChange: (start: number, end: number) => void; onSeek?: (t: number) => void;
+  onChange: (start: number, end: number) => void; onSeek?: (t: number) => void; disabled?: boolean;
 }) {
   const len = Math.max(0.5, end - start);
   return (
-    <span className="time-range small">
+    <span className="time-range small" inert={disabled || undefined} style={disabled ? { opacity: 0.55 } : undefined}>
       <span>from</span>
       <TimeBox value={start} onChange={(v) => onChange(v, v + len)} />
       <button className="link" title="Start at the current video position (keeps the length)" onClick={() => onChange(now, now + len)}>

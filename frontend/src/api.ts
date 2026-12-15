@@ -382,6 +382,12 @@ export interface Gm1Row {
   id: string; t0: number; t1: number; spoken: string; type: string; variant: string; effect: string; text: string; why: string;
   /** best moment to look at this row (shortly before it ends) */
   still_t: number;
+  /** when its words are really spoken (cut timeline) – t0/t1 differ from this only when she moved the row */
+  spoken_t0: number; spoken_t1: number;
+  /** what appears on screen, in the order it appears; big = the giant / emphasised word(s) */
+  screen: { t: number; text: string; big: boolean }[];
+  /** problems found by the speech check (words not spoken here, too early, overlap …) */
+  flags: string[]; moved: boolean; end_set: boolean;
   status: "proposed" | "accepted" | "deleted"; alts: { type: string; variant: string; why: string; label: string }[];
 }
 /** valid: true = checked and works, false = expired / deleted / no credit (see code + problem), null = not checked (e.g. no internet). */
@@ -648,6 +654,8 @@ export const api = {
     call<Gm1Project>(`/api/projects/${sid}/gm1/sound`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode }) }),
   gm1Approve: (sid: string, approved: boolean) =>
     call<Gm1Project>(`/api/projects/${sid}/gm1/approve`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ approved }) }),
+  gm1RowTime: (sid: string, rid: string, body: { start?: number; end?: number; snap?: boolean }) =>
+    call<Gm1Project>(`/api/projects/${sid}/gm1/row/${rid}/time`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
   gm1Preview: (sid: string, focus?: number) => call<Gm1Project>(`/api/projects/${sid}/gm1/preview`, json({ focus: focus ?? null })),
   gm1PreviewFile: (sid: string, name: string) => `/api/projects/${sid}/gm1/preview/${encodeURIComponent(name)}`,
   gm1Frame: (sid: string, t: number, key: string) => `/api/projects/${sid}/gm1/frame?t=${t.toFixed(3)}&k=${key}`,
