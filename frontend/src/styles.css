@@ -2794,3 +2794,11 @@ body.demo * { scroll-behavior: smooth; }
 .gm1-pieces { margin: 0 0 6px; }
 .gm1-pieces summary { cursor: pointer; color: #5b4391; margin-bottom: 4px; }
 .gm1-pieces .gm1-look { padding-left: 10px; }
+
+/* Give me 1 minute: the running job is always in sight */
+.gm1-job { margin: 8px 0; }
+.gm1-job .vs-bar.big { margin-bottom: 4px; }
+.gm1-spin { display: inline-block; width: 12px; height: 12px; margin-right: 7px; border: 2px solid #cdbfe0; border-top-color: #5b4391; border-radius: 50%; vertical-align: -1px; animation: gm1-spin .9s linear infinite; }
+@keyframes gm1-spin { to { transform: rotate(360deg); } }
+.gm1-job-float { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 55; width: min(560px, calc(100vw - 32px)); padding: 10px 16px 6px; border-radius: 14px; background: #fff; border: 1px solid #cdbfe0; box-shadow: 0 8px 28px rgba(0,0,0,.2); }
+.gm1-job-float .gm1-job { margin: 0; }

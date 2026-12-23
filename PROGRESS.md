@@ -720,3 +720,9 @@ anything", the split card cut "what can I say no to / what can I delegate" wrong
   stays with its noun. Paper notes take up to 4.
 - Giant word: the small lead-in shows up to 8 words (was 4: "it's not" was dropped from "it's not you it's what
   you're CARRYING").
+
+## 23 Dec 2026 – Give me 1 minute: job progress always in sight
+
+- The progress bar of the plan / stills / render job sat only at the top of the panel; at "2 · Your OK and the full
+  video" she saw a greyed button and nothing else. New `JobBar` (bar, %, message, spinner, running time, rough time
+  left, Cancel): at the top, under the render button, and in a fixed bar at the bottom while a job runs.

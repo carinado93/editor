@@ -70,15 +70,8 @@ export function GiveMinutePanel({ pid, cutKey, onClose }: { pid: string; cutKey:
         </div>
         {err && <div className="banner error small">⚠ {err}</div>}
         {err && <div className="gm1-toast" role="alert">⚠ {err} <button className="link" onClick={() => setErr(null)}>OK</button></div>}
-        {st.job?.status && st.job.status !== "done" && (
-          <div className="small" style={{ margin: "8px 0" }}>
-            {running && <div className="vs-bar big"><span style={{ width: `${Math.round(st.job.progress * 100)}%` }} /></div>}
-            <span className={st.job.status === "error" ? "banner error" : "muted"}>
-              {st.job.error ?? `${st.job.message} ${running ? Math.round(st.job.progress * 100) + " %" : ""}`}
-            </span>
-            {running && <button className="link" onClick={() => act(() => api.gm1Cancel(sid))}> Cancel</button>}
-          </div>
-        )}
+        <JobBar job={st.job} running={running} onCancel={() => act(() => api.gm1Cancel(sid))} />
+        {running && <div className="gm1-job-float"><JobBar job={st.job} running onCancel={() => act(() => api.gm1Cancel(sid))} /></div>}
         {src.ready ? (
           <p className="small">
             <b>Video:</b> this project with your cuts – {src.duration!.toFixed(1)} s
@@ -218,6 +211,7 @@ export function GiveMinutePanel({ pid, cutKey, onClose }: { pid: string; cutKey:
               title={st.approved ? "Render the full video in the original size" : "Only possible after your OK"}>⬆ Render the full video</button>
             {!st.approved && <span className="small muted">{st.stills || pv?.complete ? "Tick the box above first." : "The preview on the left is still being made – one moment."}</span>}
           </div>
+          {(st.job?.kind === "render" || st.job?.kind === "extras") && <JobBar job={st.job} running={running} onCancel={() => act(() => api.gm1Cancel(sid))} />}
           <details className="small gm1-stills-opt" open={!!st.stills}>
             <summary>Optional: 12 test stills, sharper than the preview (exact edges around your hair)</summary>
           <div className="row-buttons">
@@ -295,6 +289,31 @@ export function GiveMinutePanel({ pid, cutKey, onClose }: { pid: string; cutKey:
           <img src={file(zoom)} alt="Still, bigger" />
         </div>
       )}
+    </div>
+  );
+}
+
+/** Progress of the running job (plan / stills / full video): bar, per cent, time so far and about how long still. */
+function JobBar({ job, running, onCancel }: { job: Gm1Project["job"] | undefined; running: boolean; onCancel: () => void }) {
+  const [t0, setT0] = useState<{ at: number; p: number } | null>(null);
+  const [, tick] = useState(0);
+  const key = running ? `${job?.kind}` : "";
+  useEffect(() => { setT0(running ? { at: Date.now(), p: job?.progress ?? 0 } : null); }, [key]);
+  useEffect(() => { if (!running) return; const i = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(i); }, [running]);
+  if (!job?.status || job.status === "done") return null;
+  const pct = Math.round((job.progress ?? 0) * 100);
+  const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+  const sec = t0 ? (Date.now() - t0.at) / 1000 : 0;
+  const gained = t0 ? (job.progress ?? 0) - t0.p : 0;
+  const left = gained > 0.02 && sec > 8 ? (sec / gained) * (1 - (job.progress ?? 0)) : null;
+  return (
+    <div className="gm1-job small" role="status">
+      {running && <div className="vs-bar big"><span style={{ width: `${Math.max(2, pct)}%` }} /></div>}
+      <span className={job.status === "error" ? "banner error" : ""}>
+        {job.error ?? <>{running && <span className="gm1-spin" aria-hidden />}<b>{job.status === "waiting" ? "Waiting to start …" : job.message}</b>{running ? ` ${pct} %` : ""}
+          {running && <span className="muted"> · running for {mmss(sec)}{left !== null ? ` · about ${mmss(left)} left` : ""}</span>}</>}
+      </span>
+      {running && <button className="link" onClick={onCancel}> Cancel</button>}
     </div>
   );
 }
