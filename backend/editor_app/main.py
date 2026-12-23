@@ -22,6 +22,10 @@ from .errors import UserError, explain
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     jobs.start()
+    from . import remote
+    remote.apply_keep_awake()
+    if not os.environ.get("EDITOR_NO_AUTO_UPDATE"):
+        remote.start_auto_update(_anything_running)
     yield
 
 
@@ -2718,17 +2722,129 @@ def update_status(force: bool = False):
     return updater.status(force)
 
 
+def _anything_running() -> bool:
+    """True while any job works: processing, rendering, reels, a "Give me 1 minute" job or preview, joining videos."""
+    from . import clips as _clips
+    from . import combine
+
+    if any(v.get("on") for v in list(combine._state.values())):
+        return True
+    try:
+        from .give_minute import preview as _pv
+        from .give_minute import store as _gm
+        with _pv._cv:
+            if any(j.get("working") or j.get("want") for j in _pv._jobs.values()):
+                return True
+        if _gm.worker_alive() and any((_gm.load(p["id"]).get("job") or {}).get("status") in ("waiting", "running")
+                                      for p in projects.list_all() if (_gm.pdir(p["id"]) / "state.json").exists()):
+            return True
+    except Exception:  # noqa: BLE001 – this check must never break updating
+        pass
+    clip_busy = any(c.get("status") in ("warteschlange", "arbeitet")
+                    for p in projects.list_all() for c in _clips.load(p["id"]).get("clips", []))
+    return clip_busy or any(p["status"] in ("warteschlange", "arbeitet")
+               or (p.get("render") or {}).get("status") in ("warteschlange", "arbeitet") for p in projects.list_all())
+
+
 @app.post("/api/update")
 def update_now():
     from . import updater
 
-    from . import clips as _clips
+    return updater.update_and_restart(_anything_running())
 
-    clip_busy = any(c.get("status") in ("warteschlange", "arbeitet")
-                    for p in projects.list_all() for c in _clips.load(p["id"]).get("clips", []))
-    busy = clip_busy or any(p["status"] in ("warteschlange", "arbeitet")
-               or (p.get("render") or {}).get("status") in ("warteschlange", "arbeitet") for p in projects.list_all())
-    return updater.update_and_restart(busy)
+
+# ---------- Phone access, start with the PC, automatic updates ----------
+
+class RemoteLoginBody(BaseModel):
+    password: str = ""
+
+
+class RemoteBody(BaseModel):
+    phone: bool | None = None
+    password: str | None = None
+    auto_update: bool | None = None
+    keep_awake: bool | None = None
+    autostart: bool | None = None
+
+
+def _remote_view(request: Request) -> dict:
+    from . import remote
+
+    listening = _LISTEN_HOST not in ("127.0.0.1", "localhost")
+    return {**remote.settings(), "autostart": remote.autostart(), "listening": listening,
+            "addresses": remote.addresses(config.PORT) if listening else [],
+            "on_this_pc": remote.is_local(request.client.host if request.client else None)}
+
+
+@app.get("/api/remote")
+def remote_get(request: Request):
+    return _remote_view(request)
+
+
+@app.put("/api/remote")
+def remote_put(request: Request, body: RemoteBody):
+    """Change phone access / password / automatic start. Only possible at the PC itself, never from the phone."""
+    from . import remote, updater
+
+    if not remote.is_local(request.client.host if request.client else None):
+        raise UserError("For safety this can only be changed at your PC, not from the phone.")
+    before = remote.phone_enabled()
+    if body.password:
+        remote.set_password(body.password)
+    remote.update(body.phone, body.auto_update, body.keep_awake)
+    if body.autostart is not None:
+        remote.set_autostart(body.autostart)
+    out = _remote_view(request)
+    out["restarting"] = False
+    if remote.phone_enabled() != before:                 # listening on the network (or not) needs a restart
+        if _anything_running():
+            out["restart_needed"] = True
+        else:
+            import threading
+            out["restarting"] = True
+            threading.Timer(1.0, lambda: os._exit(updater.RESTART_CODE)).start()
+    return out
+
+
+@app.post("/api/remote/login")
+def remote_login(request: Request, body: RemoteLoginBody):
+    from . import remote
+
+    token = remote.login(body.password, request.client.host if request.client else "?")
+    resp = JSONResponse({"ok": True})
+    resp.set_cookie(remote.COOKIE, token, max_age=remote.TOKEN_DAYS * 86400, httponly=True, samesite="strict")
+    return resp
+
+
+@app.get("/login")
+def remote_login_page():
+    from fastapi.responses import HTMLResponse
+    from . import remote
+
+    return HTMLResponse(remote.LOGIN_PAGE, headers={"Cache-Control": "no-store"})
+
+
+_LISTEN_HOST = config.HOST
+_OPEN_PATHS = ("/login", "/api/remote/login", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png")
+
+
+@app.middleware("http")
+async def login_for_other_devices(request: Request, call_next):
+    """This PC itself needs no login. Every other device (the phone) must be logged in with her password."""
+    from . import remote
+
+    host = request.client.host if request.client else None
+    if request.method not in ("GET", "HEAD", "OPTIONS") and request.url.path != "/api/remote/login":
+        remote.last_change = time.time()
+    if not remote.is_local(host) and request.url.path not in _OPEN_PATHS:
+        if not remote.phone_enabled():
+            return JSONResponse({"fehler": "Phone access is switched off."}, status_code=403)
+        if not remote.valid(request.cookies.get(remote.COOKIE)):
+            if request.url.path.startswith("/api"):
+                return JSONResponse({"fehler": "Please log in again.", "login": True}, status_code=401)
+            from fastapi.responses import RedirectResponse
+            return RedirectResponse("/login", status_code=303)
+    return await call_next(request)
 
 
 def _started_version() -> str:
@@ -2800,7 +2916,12 @@ def run() -> None:
     import time as _time
     import urllib.request
 
+    from . import remote
+
+    global _LISTEN_HOST
     url = f"http://{config.HOST}:{config.PORT}"
+    # phone access on → listen on the whole home network (every other device needs her password)
+    _LISTEN_HOST = "0.0.0.0" if remote.phone_enabled() and config.HOST in ("127.0.0.1", "localhost") else config.HOST
 
     def busy() -> bool:
         with socket.socket() as sock:
@@ -2816,7 +2937,8 @@ def run() -> None:
             theirs = None
         if theirs == mine:
             print(f"\n  The app is already running. Open {url}\n")
-            webbrowser.open(url)
+            if not os.environ.get("EDITOR_NO_BROWSER"):
+                webbrowser.open(url)
             return
         print("\n  An older version of the app is still running – replacing it …")
         try:
@@ -2839,7 +2961,11 @@ def run() -> None:
             webbrowser.open(url)
         except Exception:
             pass
-    uvicorn.run(app, host=config.HOST, port=config.PORT, log_level="warning")
+    if _LISTEN_HOST == "0.0.0.0":
+        for a in remote.addresses(config.PORT):
+            print(f"  On your phone ({'everywhere, with Tailscale' if a['kind'] == 'everywhere' else 'home Wi-Fi'}):  {a['url']}")
+        print()
+    uvicorn.run(app, host=_LISTEN_HOST, port=config.PORT, log_level="warning")
 
 
 if __name__ == "__main__":

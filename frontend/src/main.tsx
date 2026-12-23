@@ -29,7 +29,23 @@ function useHash() {
   return hash;
 }
 
+/** After an automatic update the engine has a new version: load the new page by itself (not while she types). */
+function useReloadOnNewVersion() {
+  useEffect(() => {
+    let mine: string | null = null;
+    const t = setInterval(() => {
+      void api.version().then(({ version }) => {
+        if (mine === null) { mine = version; return; }
+        const el = document.activeElement?.tagName ?? "";
+        if (version !== mine && version !== "?" && !["INPUT", "TEXTAREA", "SELECT"].includes(el)) window.location.reload();
+      }).catch(() => {});
+    }, 45000);
+    return () => clearInterval(t);
+  }, []);
+}
+
 function UpdateBanner() {
+  useReloadOnNewVersion();
   const [st, setSt] = useState<{ available: boolean; behind: number } | null>(null);
   const [phase, setPhase] = useState<"idle" | "laeuft" | "neustart" | "fehler">("idle");
   const [err, setErr] = useState("");

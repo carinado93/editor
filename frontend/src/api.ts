@@ -424,12 +424,26 @@ export interface Gm1Project {
   job: { kind?: string; status?: string; progress: number; message?: string; error?: string | null };
 }
 
+/** Phone access, start with the PC, automatic updates (Settings). */
+export interface RemoteSettings {
+  phone: boolean; has_password: boolean; auto_update: boolean; keep_awake: boolean;
+  autostart: { possible: boolean; on: boolean };
+  /** the engine really listens on the home network right now */
+  listening: boolean; addresses: { kind: "home" | "everywhere"; url: string }[];
+  /** false = this page is open on the phone: settings are read-only there */
+  on_this_pc: boolean;
+}
+
 async function call<T>(url: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
     res = await fetch(url, init);
   } catch {
     throw new Error("No connection to the engine. Is the black start.bat window still open?");
+  }
+  if (res.status === 401 && !url.startsWith("/api/remote/login")) {      // on the phone: the login has run out
+    window.location.href = "/login";
+    throw new Error("Please log in again.");
   }
   if (!res.ok) {
     let msg = `Error ${res.status}`;
@@ -520,6 +534,9 @@ export const api = {
     call<{ uploaded: number }>(`/api/combine/${draft}/clip/${k}?name=${encodeURIComponent(name)}&offset=${offset}`, { method: "PUT", body: chunk }),
   combinePlan: (description: string, names: string[]) =>
     call<{ transitions: string[]; note: string }>("/api/combine/plan/claude", json({ description, names })),
+  remote: () => call<RemoteSettings>("/api/remote"),
+  remoteSave: (body: { phone?: boolean; password?: string; auto_update?: boolean; keep_awake?: boolean; autostart?: boolean }) =>
+    call<RemoteSettings & { restarting?: boolean; restart_needed?: boolean }>("/api/remote", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
   combineProgress: (draft: string) => call<{ progress: number; message: string; building: boolean }>(`/api/combine/${draft}/progress`),
   combineStop: (draft: string) => call<{ stopped: boolean }>(`/api/combine/${draft}/stop`, { method: "POST" }),
   combineBuild: (draft: string, body: { name: string; manual: boolean; language: string; model: string; transitions: string[] }) =>

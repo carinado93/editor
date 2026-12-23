@@ -2806,3 +2806,19 @@ body.demo * { scroll-behavior: smooth; }
 /* Join videos: progress + stop */
 .combine-prog { margin-top: 6px; padding: 12px 14px; border-radius: 12px; background: #fff; border: 1px solid #cdbfe0; }
 .combine-prog-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+
+/* Settings: phone access */
+.phone-card h4 { margin: 18px 0 6px; }
+.phone-line { display: flex; gap: 10px; align-items: flex-start; margin: 10px 0; cursor: pointer; }
+.phone-line input { margin-top: 4px; width: 18px; height: 18px; flex: none; }
+.phone-url code { font-size: 17px; padding: 5px 10px; background: #f3ecfb; border-radius: 8px; user-select: all; }
+
+/* Phone: a slim header – one row of tabs to swipe through, no PC status line */
+@media (max-width: 640px) {
+  .topbar { padding-top: 10px; padding-bottom: 8px; gap: 6px; }
+  .topnav { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; max-width: 100%; }
+  .topnav::-webkit-scrollbar { display: none; }
+  .topnav > * { flex: none; white-space: nowrap; }
+  .sysinfo { display: none; }
+  input, select, textarea { font-size: 16px; }   /* iPhone zooms into smaller fields */
+}

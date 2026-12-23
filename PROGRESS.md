@@ -736,3 +736,22 @@ anything", the split card cut "what can I say no to / what can I delegate" wrong
   through the progress callback (`media.Cancelled`) and removes the draft copies; her originals are never touched.
   A studio transition that is being built is finished first (checked between the steps).
 - Tried in Chromium with two 90 s test clips; not tried with her 17 GB file.
+
+## 23 Dec 2026 – Phone access, start with the PC, automatic updates (her wish: "a mobile app, no more start.bat")
+
+Her decision: the PC does the work, the phone is the remote control (her Strato package is shared webspace – no
+Python / ffmpeg there; a rented server was not wanted for now).
+- `remote.py` + Settings card "📱 Phone & automatic start":
+  - Start with the PC: a .vbs in the Windows Startup folder runs start.bat minimised (`EDITOR_NO_BROWSER=1`).
+  - Automatic updates: every 10 min, only when nothing runs (`main._anything_running`) and nothing was changed for
+    10 min → the existing `updater.update_and_restart`. The page reloads itself when the version changes.
+  - Keep the PC awake while the app runs (`SetThreadExecutionState`).
+  - Phone access: the engine listens on 0.0.0.0; every device except this PC needs her password (pbkdf2 hash in
+    daten/fernzugriff.json, cookie for 60 days, 5 wrong tries → 5 min wait). Settings can only be changed at the PC.
+    Shows the home Wi-Fi address and, when Tailscale runs (100.64/10), the address for everywhere.
+- Home-screen icon: `frontend/public/manifest.webmanifest`, icon-192/512, Apple tags. Login page served by the backend.
+- Phone layout: header is one swipeable row of tabs, no PC status line, 16 px form fields.
+- Checked here on Linux: login flow from a non-local address, pages at iPhone size. NOT checked: anything on Windows
+  (Startup script, firewall prompt, keep awake), Tailscale, a real phone. Plain http: fine inside her Wi-Fi and
+  through Tailscale; the phone shows it as a home-screen shortcut, not a full offline app.
+- Waking a sleeping PC from far away is not possible without another device that is always on.

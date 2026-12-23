@@ -1,6 +1,102 @@
 import { setDemo, useDemo } from "./demo";
 import { useEffect, useState } from "react";
-import { api, type ClaudeStatus, type ImageGenSettings } from "./api";
+import { api, type ClaudeStatus, type ImageGenSettings, type RemoteSettings } from "./api";
+
+/** Use the app from the phone, start it with the PC, update it by itself. */
+function PhoneAccess() {
+  const [st, setSt] = useState<RemoteSettings | null>(null);
+  const [pw, setPw] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => { api.remote().then(setSt).catch((e) => setErr(e.message)); }, []);
+  if (!st) return <section className="card settings-card"><h3>📱 Phone &amp; automatic start</h3><p className="small muted">{err ?? "Loading …"}</p></section>;
+  const save = async (body: Parameters<typeof api.remoteSave>[0], done?: string) => {
+    setBusy(true); setErr(null); setMsg(null);
+    try {
+      const r = await api.remoteSave(body);
+      setSt(r); setPw("");
+      if (r.restarting) {
+        setMsg("The app restarts once (about half a minute) – this page reloads by itself.");
+        const t0 = Date.now();
+        const poll = setInterval(() => {
+          if (Date.now() - t0 < 6000) return;
+          void api.remote().then(() => { clearInterval(poll); window.location.reload(); }).catch(() => {});
+        }, 2000);
+      } else if (r.restart_needed) setMsg("Saved. Something is still being processed – please restart the app (start.bat) when it is done.");
+      else if (done) setMsg(done);
+    } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  };
+  const ro = !st.on_this_pc;
+  const home = st.addresses.filter((a) => a.kind === "home");
+  const far = st.addresses.filter((a) => a.kind === "everywhere");
+  return (
+    <section className="card settings-card phone-card">
+      <h3>📱 Phone &amp; automatic start</h3>
+      <p className="small muted">Your PC does the work (cutting, effects, rendering) and keeps your videos. Your phone is the remote control –
+        so the PC must be switched on while you use the app.</p>
+      {ro && <p className="banner small">You are on your phone. For safety these settings can only be changed at your PC.</p>}
+      <label className="phone-line"><input type="checkbox" checked={st.autostart.on} disabled={busy || ro || !st.autostart.possible}
+        onChange={(e) => void save({ autostart: e.target.checked }, e.target.checked ? "Done – from now on the app starts by itself when you switch on the PC. No more start.bat." : "Automatic start is off.")} />
+        <span><b>Start by itself when the PC starts</b><br /><span className="small muted">{st.autostart.possible ? "No more start.bat. A small window stays minimised in the task bar." : "Only possible on Windows."}</span></span></label>
+      <label className="phone-line"><input type="checkbox" checked={st.auto_update} disabled={busy || ro}
+        onChange={(e) => void save({ auto_update: e.target.checked }, "Saved.")} />
+        <span><b>Get new versions by itself</b><br /><span className="small muted">Checks every 10 minutes and updates only when nothing is running and you have not changed anything for 10 minutes. No more git pull.</span></span></label>
+      <label className="phone-line"><input type="checkbox" checked={st.keep_awake} disabled={busy || ro}
+        onChange={(e) => void save({ keep_awake: e.target.checked }, "Saved.")} />
+        <span><b>Keep the PC awake while the app runs</b><br /><span className="small muted">So the phone always reaches it. The screen may still switch off. Uses a little more power.</span></span></label>
+
+      <h4>Use the app on your phone</h4>
+      {st.phone && st.listening ? (
+        <>
+          <p className="status ok">✓ Phone access is on.</p>
+          {home.length > 0 ? (
+            <>
+              <p className="small"><b>At home (same Wi-Fi as the PC):</b> open this address in the browser of your phone and type your password.</p>
+              {home.map((a) => <p key={a.url} className="phone-url"><code>{a.url}</code> <button className="link" onClick={() => { void navigator.clipboard?.writeText(a.url); setMsg("Address copied."); }}>copy</button></p>)}
+            </>
+          ) : <p className="small gm1-check">⚠ No home network address found – is the PC connected to your Wi-Fi?</p>}
+          {far.length > 0 ? (
+            <>
+              <p className="small"><b>From everywhere (Tailscale is running ✓):</b> with Tailscale switched on in your phone, use this address:</p>
+              {far.map((a) => <p key={a.url} className="phone-url"><code>{a.url}</code> <button className="link" onClick={() => { void navigator.clipboard?.writeText(a.url); setMsg("Address copied."); }}>copy</button></p>)}
+            </>
+          ) : (
+            <details className="small"><summary>Also when you are not at home (one-time setup, free)</summary>
+              <ol>
+                <li>Install the free program <b>Tailscale</b> on this PC and the Tailscale app on your phone.</li>
+                <li>Sign in on both with the <b>same account</b>. That connects only your own devices, privately.</li>
+                <li>Come back to this page – a second address for “from everywhere” appears here.</li>
+              </ol>
+            </details>
+          )}
+          <details className="small"><summary>Put it on the home screen like an app</summary>
+            <p><b>iPhone (Safari):</b> Share button → “Add to Home Screen”. <b>Android (Chrome):</b> menu ⋮ → “Add to Home screen”.</p></details>
+          <p className="small muted">The first time, Windows may ask whether the app may be reached in your network – choose “Allow” for private networks.</p>
+          {!ro && <button className="btn ghost small-btn" disabled={busy} onClick={() => void save({ phone: false })}>Switch phone access off</button>}
+        </>
+      ) : !ro && (
+        <>
+          <p className="small">Choose a password (at least 8 characters). Every device except this PC must type it once.</p>
+          <div className="vs-inline">
+            <input type="password" value={pw} placeholder={st.has_password ? "New password (empty = keep the old one)" : "Your password for the phone"} autoComplete="new-password"
+              onChange={(e) => setPw(e.target.value)} style={{ flex: "1 1 240px" }} />
+            <button className="btn" disabled={busy || (!st.has_password && pw.trim().length < 8)} onClick={() => void save({ phone: true, ...(pw.trim() ? { password: pw.trim() } : {}) })}>Switch phone access on</button>
+          </div>
+        </>
+      )}
+      {!ro && st.phone && st.listening && (
+        <details className="small"><summary>Change the password</summary>
+          <div className="vs-inline" style={{ marginTop: 6 }}>
+            <input type="password" value={pw} placeholder="New password (at least 8 characters)" autoComplete="new-password" onChange={(e) => setPw(e.target.value)} style={{ flex: "1 1 240px" }} />
+            <button className="btn ghost small-btn" disabled={busy || pw.trim().length < 8} onClick={() => void save({ password: pw.trim() }, "New password saved. Every phone must log in again.")}>Save</button>
+          </div></details>
+      )}
+      {msg && <p className="status ok">{msg}</p>}
+      {err && <div className="banner error small">⚠ {err}</div>}
+    </section>
+  );
+}
 
 export function Settings() {
   const [st, setSt] = useState<ClaudeStatus | null>(null);
@@ -31,6 +127,7 @@ export function Settings() {
   return (
     <div className="page">
       <h2>Settings</h2>
+      <PhoneAccess />
       <RecordingMode />
       <section className="card settings-card">
         <h3>Claude (best texts)</h3>
