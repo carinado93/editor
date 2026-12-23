@@ -520,6 +520,8 @@ export const api = {
     call<{ uploaded: number }>(`/api/combine/${draft}/clip/${k}?name=${encodeURIComponent(name)}&offset=${offset}`, { method: "PUT", body: chunk }),
   combinePlan: (description: string, names: string[]) =>
     call<{ transitions: string[]; note: string }>("/api/combine/plan/claude", json({ description, names })),
+  combineProgress: (draft: string) => call<{ progress: number; message: string; building: boolean }>(`/api/combine/${draft}/progress`),
+  combineStop: (draft: string) => call<{ stopped: boolean }>(`/api/combine/${draft}/stop`, { method: "POST" }),
   combineBuild: (draft: string, body: { name: string; manual: boolean; language: string; model: string; transitions: string[] }) =>
     call<Project>(`/api/combine/${draft}/build`, json(body)),
   assistant: (id: string, wish: string) =>

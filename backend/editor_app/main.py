@@ -130,6 +130,20 @@ async def combine_chunk(did: str, k: int, request: Request, name: str = "clip.mp
     return {"uploaded": combine.write_chunk(did, k, name, offset, await request.body())}
 
 
+@app.get("/api/combine/{did}/progress")
+def combine_progress(did: str):
+    from . import combine
+
+    return combine.state(did)
+
+
+@app.post("/api/combine/{did}/stop")
+def combine_stop(did: str):
+    from . import combine
+
+    return combine.stop(did)
+
+
 @app.post("/api/combine/{did}/build")
 def combine_build(did: str, body: CombineBody):
     from . import combine

@@ -24,6 +24,26 @@ def _draft(did: str) -> Path:
     return DRAFTS / did
 
 
+_state: dict[str, dict] = {}      # draft → {"p": 0–1, "msg": what is being done, "stop": she pressed Stop}
+
+
+def state(did: str) -> dict:
+    s = _state.get(did) or {}
+    return {"progress": round(float(s.get("p") or 0.0), 3), "message": s.get("msg") or "", "building": bool(s.get("on"))}
+
+
+def stop(did: str) -> dict:
+    """Stop: a running join is ended at once (ffmpeg is killed), the uploaded copies of this draft are removed.
+    Her original files are never touched."""
+    d = _draft(did)
+    s = _state.setdefault(did, {})
+    s["stop"] = True
+    if not s.get("on"):
+        shutil.rmtree(d, ignore_errors=True)
+        _state.pop(did, None)
+    return {"stopped": True}
+
+
 def new_draft() -> str:
     did = time.strftime("%Y%m%d-%H%M%S") + f"-{int(time.time() * 1000) % 1000:03d}"
     (DRAFTS / did).mkdir(parents=True, exist_ok=True)
@@ -111,6 +131,23 @@ def build(did: str, name: str, manual: bool, language: str, model: str, transiti
     from . import jobs, render
 
     d = _draft(did)
+    st = _state.setdefault(did, {})
+    st.update(on=True, p=0.0, msg="Reading your videos …")
+    try:
+        return _build(d, st, name, manual, language, model, transitions, progress)
+    except media.Cancelled:
+        shutil.rmtree(d, ignore_errors=True)
+        raise UserError("Stopped. Nothing was joined – your original videos are untouched.")
+    finally:
+        _state.pop(did, None)
+
+
+def _build(d: Path, st: dict, name: str, manual: bool, language: str, model: str, transitions, progress) -> dict:
+    from . import jobs, render
+
+    def check() -> None:
+        if st.get("stop"):
+            raise media.Cancelled()
     clips = sorted(p for p in d.iterdir() if p.name.startswith("clip_") and p.suffix.lower() in VIDEO_EXT)
     if len(clips) < 2:
         raise UserError("Please add at least 2 videos.")
@@ -134,8 +171,10 @@ def build(did: str, name: str, manual: bool, language: str, model: str, transiti
         for k in range(len(clips) - 1):
             kind = trans[k]
             if kind in CUSTOM:
+                check()
+                st["msg"] = f"Building transition {k + 1} ({TRANSITION_LABELS[kind]}) …"
                 if progress:
-                    progress(f"Building transition {k + 1} ({TRANSITION_LABELS[kind]}) …")
+                    progress(st["msg"])
                 ta, tb = _ts.spans(kind, t2[-1][1] - t2[-1][0], trims[k + 1][1] - trims[k + 1][0])
                 seam = d / f"seam_{k:02d}.mp4"
                 _ts.make_seam(kind, clips[k], infos[k], t2[-1][1], clips[k + 1], infos[k + 1], trims[k + 1][0],
@@ -209,7 +248,14 @@ def build(did: str, name: str, manual: bool, language: str, model: str, transiti
     cmd = [*args, *media.filter_script_args(script), "-map", f"[{cur_v}]", "-map", f"[{cur_a}]", *render._encoder(),
            *media.SDR_TAGS, "-fps_mode", "cfr", "-r", fps_s, "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
            "-map_metadata", "-1", "-movflags", "+faststart", str(out)]
-    media._run_with_progress(cmd, cur_len, None)
+    st["msg"] = "Joining your videos …"
+
+    def on_progress(p: float) -> None:
+        st["p"] = p
+        check()
+    check()
+    media._run_with_progress(cmd, cur_len, on_progress)
+    st.update(p=1.0, msg="Almost done – saving the new project …")
     p = projects.create(name.strip() or "Combined video", "youtube", "verbunden.mp4", out.stat().st_size,
                         {"model": model or "auto", "language": language if language in ("de", "en", "auto") else "auto"})
     pid = p["id"]

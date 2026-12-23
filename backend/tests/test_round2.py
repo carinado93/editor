@@ -103,3 +103,38 @@ def test_cover_detection_finds_covered_moments(tmp_path):
                         "-pix_fmt", "yuv420p", str(out)], check=True)
     assert abs(combine.find_cover(a, 2.5, at_end=True) - 2.0) < 0.15   # A: erster abgedeckter Moment
     assert abs(combine.find_cover(b, 2.5, at_end=False) - 0.45) < 0.15  # B: letzter abgedeckter Moment
+
+
+def test_joining_videos_reports_progress_and_can_be_stopped(tmp_path, monkeypatch):
+    """Her wish 23 Dec: a progress bar and a Stop for "Join videos"."""
+    import threading
+    import time
+    import pytest
+    from editor_app import combine, media
+    from editor_app.errors import UserError
+    monkeypatch.setattr(combine, "DRAFTS", tmp_path)
+    did = combine.new_draft()
+    for k in range(2):
+        f = tmp_path / did / f"clip_{k:02d}.mp4"
+        media.run([media.ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", f"testsrc2=s=1280x720:r=30:d=40",
+                   "-f", "lavfi", "-i", "sine=d=40", "-c:v", "libx264", "-preset", "ultrafast", "-shortest", str(f)])
+        assert f.exists()
+    seen, err = [], []
+    def run():
+        try:
+            combine.build(did, "t", True, "en", "auto", ["cut"])
+        except UserError as e:
+            err.append(str(e))
+    th = threading.Thread(target=run)
+    th.start()
+    for _ in range(600):
+        s = combine.state(did)
+        seen.append(s["progress"])
+        if s["progress"] > 0.02:
+            break
+        time.sleep(0.05)
+    assert max(seen) > 0.02 and combine.state(did)["building"]
+    combine.stop(did)
+    th.join(timeout=30)
+    assert not th.is_alive() and err and "Stopped" in err[0]
+    assert not (tmp_path / did).exists() and not combine.state(did)["building"]

@@ -333,6 +333,17 @@ function CombineForm({ onError, language, model }: { onError: (m: string | null)
   const [name, setName] = useState("");
   const [manual, setManual] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
+  // progress of uploading + joining: pct null = no number yet; stop = she pressed Stop
+  const [prog, setProg] = useState<{ label: string; pct: number | null; since: number } | null>(null);
+  const stopRef = useRef(false);
+  const draftRef = useRef<string | null>(null);
+  const [, tick] = useState(0);
+  useEffect(() => { if (!prog) return; const i = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(i); }, [!!prog]);
+  const stop = () => {
+    stopRef.current = true;
+    setProg((p) => p && { ...p, label: "Stopping …" });
+    if (draftRef.current) void api.combineStop(draftRef.current).catch(() => {});
+  };
   const [trans, setTrans] = useState<string[]>([]);
   const [describe, setDescribe] = useState("");
   const [note, setNote] = useState<string | null>(null);
@@ -375,30 +386,52 @@ function CombineForm({ onError, language, model }: { onError: (m: string | null)
   };
   const go = async () => {
     onError(null);
+    stopRef.current = false;
+    const since = Date.now();
+    let poll: ReturnType<typeof setInterval> | null = null;
     try {
       setBusy("Preparing …");
+      setProg({ label: "Preparing …", pct: null, since });
       const { draft } = await api.combineNew();
+      draftRef.current = draft;
       const total = files.reduce((a, f) => a + f.size, 0);
       let done = 0;
       for (let k = 0; k < files.length; k++) {
         const f = files[k];
         let offset = 0;
         while (offset < f.size) {
+          if (stopRef.current) throw new Error("Stopped. Nothing was joined – your original videos are untouched.");
           const r = await api.combineChunk(draft, k, f.name, offset, f.slice(offset, offset + CHUNK));
           done += r.uploaded - offset;
           offset = r.uploaded;
           setBusy(`Uploading video ${k + 1} of ${files.length} … ${Math.round((done / total) * 100)} %`);
+          setProg({ label: `Step 1 of 2 · Copying video ${k + 1} of ${files.length} into the app`, pct: done / total, since });
         }
       }
-      setBusy("Joining the videos … (about as long as the videos)");
+      if (stopRef.current) throw new Error("Stopped. Nothing was joined – your original videos are untouched.");
+      setBusy("Joining the videos …");
+      const joinSince = Date.now();
+      setProg({ label: "Step 2 of 2 · Joining the videos", pct: 0, since: joinSince });
+      poll = setInterval(() => {
+        void api.combineProgress(draft).then((s) => {
+          if (!stopRef.current && s.building) setProg({ label: `Step 2 of 2 · ${(s.message || "Joining the videos").replace(/[\s….]+$/, "")}`, pct: s.progress, since: joinSince });
+        }).catch(() => {});
+      }, 1000);
       const p = await api.combineBuild(draft, { name, manual, language, model, transitions: files.slice(1).map((_, k) => tr(k)) });
       window.location.hash = `#/p/${p.id}`;
     } catch (e) {
       onError((e as Error).message);
     } finally {
+      if (poll) clearInterval(poll);
+      if (stopRef.current && draftRef.current) void api.combineStop(draftRef.current).catch(() => {});
+      draftRef.current = null;
+      setProg(null);
       setBusy(null);
     }
   };
+  const clockOf = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+  const ran = prog ? (Date.now() - prog.since) / 1000 : 0;
+  const left = prog && prog.pct !== null && prog.pct > 0.02 && ran > 8 ? (ran / prog.pct) * (1 - prog.pct) : null;
   return (
     <div className={`idea-reel ${over ? "drag" : ""}`}
       onDragOver={(e) => { if (dragK == null && e.dataTransfer.types.includes("Files")) { e.preventDefault(); setOver(true); } }}
@@ -467,9 +500,21 @@ function CombineForm({ onError, language, model }: { onError: (m: string | null)
         The videos are joined in this order (size and frame rate of the first video; a portrait first video → portrait result).
         Your originals stay untouched. Then: cut in the transcript or by time, add effects, render.
       </p>
-      <button className="btn" disabled={!!busy || files.length < 2} onClick={go}>
-        {busy ?? (files.length < 2 ? "Add at least 2 videos" : `✨ Join ${files.length} videos`)}
-      </button>
+      {prog ? (
+        <div className="combine-prog" role="status">
+          <div className="vs-bar big"><span style={{ width: `${prog.pct === null ? 3 : Math.max(2, Math.round(prog.pct * 100))}%` }} /></div>
+          <div className="combine-prog-line small">
+            <span><b>{prog.label}</b>{prog.pct !== null ? ` … ${Math.round(prog.pct * 100)} %` : ""}
+              <span className="muted"> · running for {clockOf(ran)}{left !== null ? ` · about ${clockOf(left)} left` : ""}</span></span>
+            <button className="btn ghost small-btn" disabled={stopRef.current} onClick={stop}
+              title="Stops at once. The copies in the app are removed – your original videos stay untouched.">■ Stop</button>
+          </div>
+        </div>
+      ) : (
+        <button className="btn" disabled={!!busy || files.length < 2} onClick={go}>
+          {busy ?? (files.length < 2 ? "Add at least 2 videos" : `✨ Join ${files.length} videos`)}
+        </button>
+      )}
     </div>
   );
 }

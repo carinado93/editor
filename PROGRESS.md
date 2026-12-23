@@ -726,3 +726,13 @@ anything", the split card cut "what can I say no to / what can I delegate" wrong
 - The progress bar of the plan / stills / render job sat only at the top of the panel; at "2 · Your OK and the full
   video" she saw a greyed button and nothing else. New `JobBar` (bar, %, message, spinner, running time, rough time
   left, Cancel): at the top, under the render button, and in a fixed bar at the bottom while a job runs.
+
+## 23 Dec 2026 – Join videos: progress bar and Stop
+
+- "Join videos" showed only a greyed button ("about as long as the videos"). Now a bar with step 1 of 2 (copying
+  into the app, per cent of bytes) and step 2 of 2 (joining, per cent from ffmpeg), running time, rough time left,
+  and "■ Stop".
+- `combine._state` per draft, `GET /api/combine/{did}/progress`, `POST /api/combine/{did}/stop`. Stop kills ffmpeg
+  through the progress callback (`media.Cancelled`) and removes the draft copies; her originals are never touched.
+  A studio transition that is being built is finished first (checked between the steps).
+- Tried in Chromium with two 90 s test clips; not tried with her 17 GB file.

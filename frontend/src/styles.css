@@ -2802,3 +2802,7 @@ body.demo * { scroll-behavior: smooth; }
 @keyframes gm1-spin { to { transform: rotate(360deg); } }
 .gm1-job-float { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 55; width: min(560px, calc(100vw - 32px)); padding: 10px 16px 6px; border-radius: 14px; background: #fff; border: 1px solid #cdbfe0; box-shadow: 0 8px 28px rgba(0,0,0,.2); }
 .gm1-job-float .gm1-job { margin: 0; }
+
+/* Join videos: progress + stop */
+.combine-prog { margin-top: 6px; padding: 12px 14px; border-radius: 12px; background: #fff; border: 1px solid #cdbfe0; }
+.combine-prog-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
