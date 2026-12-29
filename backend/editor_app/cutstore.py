@@ -215,7 +215,12 @@ def view(pid: str, cutlist: dict | None = None) -> dict:
     public.setdefault("overlays", [])
     defaults = REEL_RENDER_DEFAULTS if cl["settings"].get("no_cuts") else RENDER_DEFAULTS
     public["render_options"] = {**defaults, **cl.get("render_options", {})}
+    import hashlib
+    # everything that changes the finished video: a render made from another state is "older than your changes"
+    state = json.dumps([ev["keep"], [o for o in public["overlays"] if o.get("on", True)], public.get("speed", []),
+                        public["buzzwords"], public["render_options"]], sort_keys=True, default=str)
     return {"cutlist": public, "evaluation": ev, "can_undo": bool(cl.get("history")),
+            "fingerprint": hashlib.sha1(state.encode("utf-8")).hexdigest()[:16],
             "can_redo": bool(cl.get("redo")), "undo_depth": len(cl.get("history") or [])}
 
 

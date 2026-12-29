@@ -1091,6 +1091,9 @@ export function ProjectView({ id }: { id: string }) {
                         {" "}
                         · {formatTime(x.duration)} · {formatSize(x.size)}
                       </span>
+                      {x.fingerprint && cuts?.fingerprint && x.fingerprint !== cuts.fingerprint && (
+                        <div className="export-old">⚠ Made before your last changes (cuts, effects or their times) – render again to get them.</div>
+                      )}
                     </li>
                   ))}
                   <li>

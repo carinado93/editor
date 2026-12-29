@@ -35,7 +35,7 @@ export interface Project {
   from_idea?: boolean;
   render?: { status: "warteschlange" | "arbeitet" | "fertig" | "fehler" | "abgebrochen"; progress: number; message: string; error: string | null; quality: string; file?: string };
   thumbnails?: { file: string; t: number }[];
-  exports?: { file: string; duration: number; segments: number; size: number; quality: string; created: number }[];
+  exports?: { file: string; duration: number; segments: number; size: number; quality: string; created: number; fingerprint?: string }[];
 }
 
 export type CutType = "retake" | "signal" | "doppelt" | "fragment" | "fuellwort" | "blick" | "manuell";
@@ -194,6 +194,8 @@ export interface CutView {
   };
   evaluation: { flags: (CutType | null)[]; keep: [number, number][]; pauses: Pause[]; new_duration: number; old_duration: number };
   can_undo: boolean;
+  /** state of cuts + effects + times; a finished video with another one is older than her changes */
+  fingerprint?: string;
 }
 
 export interface Word {

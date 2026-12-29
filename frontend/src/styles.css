@@ -2822,3 +2822,5 @@ body.demo * { scroll-behavior: smooth; }
   .sysinfo { display: none; }
   input, select, textarea { font-size: 16px; }   /* iPhone zooms into smaller fields */
 }
+
+.export-old { color: #a3392a; font-weight: 600; margin: 2px 0 6px; }

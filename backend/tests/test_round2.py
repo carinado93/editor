@@ -138,3 +138,18 @@ def test_joining_videos_reports_progress_and_can_be_stopped(tmp_path, monkeypatc
     th.join(timeout=30)
     assert not th.is_alive() and err and "Stopped" in err[0]
     assert not (tmp_path / did).exists() and not combine.state(did)["building"]
+
+
+def test_fingerprint_changes_with_effect_times(monkeypatch):
+    """A finished video remembers the state it was made from: changing an effect's stop time gives another state."""
+    import copy
+    from editor_app import cuts, cutstore
+    t = {"duration": 20.0, "language": "de",
+         "segments": [{"words": [{"w": "hallo", "s": 0.5, "e": 1.0}, {"w": "du", "s": 1.2, "e": 1.5}]}]}
+    monkeypatch.setattr(cutstore, "_transcript", lambda pid: t)
+    base = cuts.build(t, cuts.default_settings("de"))
+    base["overlays"] = [{"id": "a", "kind": "fx", "type": "headline", "start": 0.0, "end": 5.0, "text": "x", "on": True}]
+    a = cutstore.view("p", copy.deepcopy(base))["fingerprint"]
+    assert a == cutstore.view("p", copy.deepcopy(base))["fingerprint"]
+    base["overlays"][0]["end"] = 2.0
+    assert a != cutstore.view("p", copy.deepcopy(base))["fingerprint"]

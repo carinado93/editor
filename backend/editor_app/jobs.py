@@ -170,7 +170,7 @@ def _render(pid: str, quality: str) -> None:
     for extra in [result.get("srt")] + list(result.get("extra") or []):
         if isinstance(extra, str) and (out.parent / extra).exists() and extra.endswith(".srt"):
             outbox.save(kind, out.parent / extra, f"{nice}.srt")
-    exports = (projects.load(pid).get("exports") or []) + [{**result, "created": time.time()}]
+    exports = (projects.load(pid).get("exports") or []) + [{**result, "created": time.time(), "fingerprint": v.get("fingerprint")}]
     projects.update(pid, exports=exports,
                     render={"status": "fertig", "progress": 1.0, "message": "Done", "error": None,
                             "quality": quality, "file": result["file"]})

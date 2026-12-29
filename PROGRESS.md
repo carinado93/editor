@@ -755,3 +755,11 @@ Python / ffmpeg there; a rented server was not wanted for now).
   (Startup script, firewall prompt, keep awake), Tailscale, a real phone. Plain http: fine inside her Wi-Fi and
   through Tailscale; the phone shows it as a home-screen shortcut, not a full offline app.
 - Waking a sleeping PC from far away is not possible without another device that is always on.
+
+## 29 Dec 2026 – "Effect should stop at 2 s, in the download it ran until 5 s"
+
+Reproduced here: a headline 0–2 s renders exactly 0–2 s (plain and with a cut before it), so the render is right.
+Most likely she downloaded a video rendered before she changed the stop time – nothing told her. New: every
+finished video stores the state it was made from (`cutstore.view()["fingerprint"]`: kept ranges, effects that are on,
+speed, buzzwords, render options). In the Render tab a video from another state shows "⚠ Made before your last
+changes … render again". Videos rendered before this change have no fingerprint and show no warning.
